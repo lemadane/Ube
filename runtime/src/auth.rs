@@ -130,7 +130,7 @@ fn jwt_claims(claims: &Value) -> Result<()> {
         return Err("JWT requires an issuer".into());
     }
     let audience = claims.get("aud").ok_or("JWT requires an audience")?;
-    if !audience.as_str().is_some_and(|s| !s.is_empty())
+    if audience.as_str().is_none_or(|s| s.is_empty())
         && !audience.as_array().is_some_and(|a| {
             !a.is_empty() && a.iter().all(|v| v.as_str().is_some_and(|s| !s.is_empty()))
         })

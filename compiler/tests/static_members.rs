@@ -124,7 +124,7 @@ fn shared_fields_and_explicit_receivers() {
     }
     class Other { static var int total = 50 }
     class App { start() {
-        final a = Counter() final b = Counter()
+        final a = new Counter() final b = new Counter()
         a.tick() b.tick()
         print(Counter.current()) print(Counter.limit)
         Counter.total = 10
@@ -144,10 +144,10 @@ fn initialization_once_defaults_and_factories() {
         static var int count
         static final Item item = static.make()
         static final int next = static.item.value() + 1
-        static Item make() { static.count = static.count + 1 return Item(41) }
+        static Item make() { static.count = static.count + 1 return new Item(41) }
     }
     class App { start() {
-        final a = State() final b = State()
+        final a = new State() final b = new State()
         print(State.count) print(State.item.value()) print(State.next)
     } }
     "#,
@@ -161,9 +161,9 @@ fn reference_slots_survive_collection_and_replacement() {
         r#"
     class Item(string value)
     class State {
-        static var Item? item = Item('first')
-        static set() { static.item = Item('second') }
-        static string read() { return (static.item ?? Item('missing')).value() }
+        static var Item? item = new Item('first')
+        static set() { static.item = new Item('second') }
+        static string read() { return (static.item ?? new Item('missing')).value() }
     }
     class App { start() {
         GarbageCollector.collect() print(State.read())
@@ -246,7 +246,10 @@ fn reject_invalid_static_access() {
         "class C { static var int n = 0 int bad() { return this.n } }",
         "static member",
     );
-    rejects("class C { static var int n = 0 } class App { start() { final c = C() print(c.n) } }", "static member");
+    rejects(
+        "class C { static var int n = 0 } class App { start() { final c = new C() print(c.n) } }",
+        "static member",
+    );
     rejects(
         "class C { static final int n = 0 change() { static.n = 1 } }",
         "immutable static field",
@@ -271,8 +274,14 @@ fn reject_invalid_static_access() {
         "class C { static int f(int n) { return n } int bad() { return f(1) } }",
         "Unqualified method calls require",
     );
-    rejects("class C { static int f(int n) { return n } } class App { start() { print(C.f()) } }", "Invalid arguments");
-    rejects("class C { static int f(int n) { return n } } class App { start() { print(C.f('bad')) } }", "Invalid arguments");
+    rejects(
+        "class C { static int f(int n) { return n } } class App { start() { print(C.f()) } }",
+        "Invalid arguments",
+    );
+    rejects(
+        "class C { static int f(int n) { return n } } class App { start() { print(C.f('bad')) } }",
+        "Invalid arguments",
+    );
     rejects(
         "class C { static final int n = 'wrong' }",
         "Static field 'n' expects",
@@ -281,7 +290,10 @@ fn reject_invalid_static_access() {
         "class C { static final int n = this.value() int value() { return 1 } }",
         "'this' is unavailable",
     );
-    rejects("class C { static final int _secret = 1 } class App { start() { print(C._secret) } }", "private to class");
+    rejects(
+        "class C { static final int _secret = 1 } class App { start() { print(C._secret) } }",
+        "private to class",
+    );
     rejects("class C { static int _secret() { return 1 } } class App { start() { print(C._secret()) } }", "private to class");
     rejects(
         "class C { static var int n = 0 static var int n = 1 }",
@@ -295,7 +307,7 @@ fn reject_invalid_static_access() {
 
 #[test]
 fn static_methods_do_not_satisfy_instance_traits() {
-    rejects("trait Named { string name() } class C { static string name() { return 'class' } } class App { use(Named value) {} start() { this.use(C()) } }", "Expected");
+    rejects("trait Named { string name() } class C { static string name() { return 'class' } } class App { use(Named value) {} start() { this.use(new C()) } }", "Expected");
 }
 
 #[test]
@@ -312,7 +324,7 @@ fn static_fields_work_across_native_async_suspension() {
         }
     }
     class App { start() {
-        final inbox = (Channel of int)(1)
+        final inbox = new (Channel of int)(1)
         final task = Work.receive(inbox)
         final sent = await inbox.send(42)
         print(await task) print(Work.total)
@@ -328,11 +340,11 @@ fn concurrent_static_reference_replacement_and_collection() {
         r#"
     class Item(int value)
     class State {
-        static var Item item = Item(0)
+        static var Item item = new Item(0)
         static int write() {
             var index = 0
             while (index < 100) {
-                static.item = Item(index)
+                static.item = new Item(index)
                 GarbageCollector.collect()
                 index = index + 1
             }
@@ -364,8 +376,8 @@ fn replacing_a_static_reference_releases_its_gc_root() {
         r#"
     class Item(int value)
     class State {
-        static var Item item = Item(1)
-        static replace() { static.item = Item(2) }
+        static var Item item = new Item(1)
+        static replace() { static.item = new Item(2) }
     }
     class App { start() {
         GarbageCollector.collect() final before = GarbageCollector.reclaimed()
@@ -393,7 +405,8 @@ fn forward_and_cyclic_initializers_fail_before_application_code() {
 
 #[test]
 fn static_fields_can_initialize_generated_mocks_and_trait_values() {
-    runs(r#"
+    runs(
+        r#"
     trait Answer { int get() }
     class State {
         static final Answer answer = Mockery.mock(Answer)
@@ -403,5 +416,7 @@ fn static_fields_can_initialize_generated_mocks_and_trait_values() {
         try { print(State.read(State.answer)) }
         catch (MockeryError e) { print('mock initialized') }
     } }
-    "#, "mock initialized\n");
+    "#,
+        "mock initialized\n",
+    );
 }

@@ -28,12 +28,14 @@ fn append(previous: Handle, kind: u64, value: u64, text: &[u8]) -> Result<Handle
         return Err("SQL template exceeds 16 MiB or 32766 parameters".into());
     }
     let offset = 0usize;
-    let allocation = crate::gc::ube_gc_allocate(
-        size_of::<Node>() + text.len(),
-        align_of::<Node>(),
-        &offset,
-        1,
-    );
+    let allocation = unsafe {
+        crate::gc::ube_gc_allocate(
+            size_of::<Node>() + text.len(),
+            align_of::<Node>(),
+            &offset,
+            1,
+        )
+    };
     if allocation.object.is_null() {
         return Err("SQL template allocation failed".into());
     }

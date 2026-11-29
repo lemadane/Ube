@@ -21,7 +21,7 @@ fn test_ube_end_to_end_pipeline() {
 
         class App {
             start() {
-                final user = User(1000, 'Lem', 35)
+                final user = new User(1000, 'Lem', 35)
                 user.birthday()
 
                 final obj = { id: 1000, name: 'Lem' }
@@ -34,7 +34,11 @@ fn test_ube_end_to_end_pipeline() {
     let lexer = Lexer::new(source_code);
     let mut parser = Parser::new(lexer);
     let program = parser.parse_program();
-    assert!(parser.diagnostics.is_empty(), "Parsing failed: {:?}", parser.diagnostics);
+    assert!(
+        parser.diagnostics.is_empty(),
+        "Parsing failed: {:?}",
+        parser.diagnostics
+    );
 
     // 2. Type Checking & Semantic Verification
     let mut checker = TypeChecker::new();
@@ -44,7 +48,16 @@ fn test_ube_end_to_end_pipeline() {
     // 3. IR Lowering to SSA CFG
     let mut builder = IrBuilder::new();
     let ir_program = builder.build_program(&program);
-    assert_eq!(ir_program.classes.iter().filter(|c| program.items.iter().any(|i| matches!(i, ube_compiler::parser::Item::Class(decl) if decl.name == c.name))).count(), 3);
+    assert_eq!(
+        ir_program
+            .classes
+            .iter()
+            .filter(|c| program.items.iter().any(
+                |i| matches!(i, ube_compiler::parser::Item::Class(decl) if decl.name == c.name)
+            ))
+            .count(),
+        3
+    );
 
     // 4. LLVM IR Generation
     let mut emitter = TextualLlvmEmitter::new();
@@ -70,11 +83,19 @@ fn test_ube_sum_classes_parsing() {
     let lexer = Lexer::new(source);
     let mut parser = Parser::new(lexer);
     let program = parser.parse_program();
-    assert!(parser.diagnostics.is_empty(), "Parsing sum classes failed: {:?}", parser.diagnostics);
+    assert!(
+        parser.diagnostics.is_empty(),
+        "Parsing sum classes failed: {:?}",
+        parser.diagnostics
+    );
 
     let mut checker = TypeChecker::new();
     let is_valid = checker.check_program(&program);
-    assert!(is_valid, "Type checking sum classes failed: {:?}", checker.diagnostics);
+    assert!(
+        is_valid,
+        "Type checking sum classes failed: {:?}",
+        checker.diagnostics
+    );
 }
 
 #[test]
@@ -97,11 +118,19 @@ fn test_ube_trait_parsing() {
     let lexer = Lexer::new(source);
     let mut parser = Parser::new(lexer);
     let program = parser.parse_program();
-    assert!(parser.diagnostics.is_empty(), "Parsing trait failed: {:?}", parser.diagnostics);
+    assert!(
+        parser.diagnostics.is_empty(),
+        "Parsing trait failed: {:?}",
+        parser.diagnostics
+    );
 
     let mut checker = TypeChecker::new();
     let is_valid = checker.check_program(&program);
-    assert!(is_valid, "Type checking trait failed: {:?}", checker.diagnostics);
+    assert!(
+        is_valid,
+        "Type checking trait failed: {:?}",
+        checker.diagnostics
+    );
 }
 
 #[test]
@@ -118,7 +147,7 @@ fn test_e2e_person_birthday() {
 
         class App {
             start() {
-                final person = Person('Lem', 35)
+                final person = new Person('Lem', 35)
                 Console.printLine(person.name())
                 Console.printLine(person.age())
                 person.birthday()
@@ -131,7 +160,11 @@ fn test_e2e_person_birthday() {
     let lexer = Lexer::new(source_code);
     let mut parser = Parser::new(lexer);
     let program = parser.parse_program();
-    assert!(parser.diagnostics.is_empty(), "Parsing failed: {:?}", parser.diagnostics);
+    assert!(
+        parser.diagnostics.is_empty(),
+        "Parsing failed: {:?}",
+        parser.diagnostics
+    );
 
     // 2. Type Checking & Semantic Verification
     let mut checker = TypeChecker::new();
@@ -141,7 +174,16 @@ fn test_e2e_person_birthday() {
     // 3. IR Lowering to SSA CFG
     let mut builder = IrBuilder::new();
     let ir_program = builder.build_program(&program);
-    assert_eq!(ir_program.classes.iter().filter(|c| program.items.iter().any(|i| matches!(i, ube_compiler::parser::Item::Class(decl) if decl.name == c.name))).count(), 2);
+    assert_eq!(
+        ir_program
+            .classes
+            .iter()
+            .filter(|c| program.items.iter().any(
+                |i| matches!(i, ube_compiler::parser::Item::Class(decl) if decl.name == c.name)
+            ))
+            .count(),
+        2
+    );
 
     // 4. LLVM IR Generation
     let mut emitter = TextualLlvmEmitter::new();
@@ -162,7 +204,7 @@ fn test_lambda_captures_outer_variables() {
         class App {
             start() {
                 final res = 'Hello from my Ube server!'
-                final server = Server()
+                final server = new Server()
                 server.get('/', request => Response.ok(res))
             }
         }
@@ -212,8 +254,8 @@ fn test_e2e_trait_polymorphism() {
             }
 
             start() {
-                final user = User(1000L, 'Lem')
-                final invoice = Invoice(5001L, 199.99)
+                final user = new User(1000L, 'Lem')
+                final invoice = new Invoice(5001L, 199.99)
 
                 this.render(user)    // Calls render with a User
                 this.render(invoice) // Calls render with an Invoice
@@ -225,7 +267,11 @@ fn test_e2e_trait_polymorphism() {
     let lexer = Lexer::new(source_code);
     let mut parser = Parser::new(lexer);
     let program = parser.parse_program();
-    assert!(parser.diagnostics.is_empty(), "Parsing failed: {:?}", parser.diagnostics);
+    assert!(
+        parser.diagnostics.is_empty(),
+        "Parsing failed: {:?}",
+        parser.diagnostics
+    );
 
     // 2. Type Checking & Semantic Verification
     let mut checker = TypeChecker::new();
@@ -235,7 +281,16 @@ fn test_e2e_trait_polymorphism() {
     // 3. IR Lowering to SSA CFG
     let mut builder = IrBuilder::new();
     let ir_program = builder.build_program(&program);
-    assert_eq!(ir_program.classes.iter().filter(|c| program.items.iter().any(|i| matches!(i, ube_compiler::parser::Item::Class(decl) if decl.name == c.name))).count(), 3);
+    assert_eq!(
+        ir_program
+            .classes
+            .iter()
+            .filter(|c| program.items.iter().any(
+                |i| matches!(i, ube_compiler::parser::Item::Class(decl) if decl.name == c.name)
+            ))
+            .count(),
+        3
+    );
 
     // 4. LLVM IR Generation
     let mut emitter = TextualLlvmEmitter::new();
@@ -252,16 +307,37 @@ fn test_e2e_trait_polymorphism() {
     let directory = tempfile::tempdir().unwrap();
     let source = directory.path().join("traits.ll");
     std::fs::write(&source, &llvm_ir).unwrap();
-    let runtime = std::env::current_exe().unwrap().parent().unwrap().join("libube_runtime.a");
+    let runtime = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("libube_runtime.a");
     for optimization in ["-O0", "-O2"] {
         let binary = directory.path().join(format!("traits{optimization}"));
         let compiled = std::process::Command::new("clang")
             .args(["-Wno-override-module", optimization])
-            .arg(&source).arg(&runtime).args(["-ldl", "-lpthread", "-lm"])
-            .arg("-o").arg(&binary).output().unwrap();
-        assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
-        let output = std::process::Command::new("timeout").arg("15s").arg(&binary).output().unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            .arg(&source)
+            .arg(&runtime)
+            .args(["-ldl", "-lpthread", "-lm"])
+            .arg("-o")
+            .arg(&binary)
+            .output()
+            .unwrap();
+        assert!(
+            compiled.status.success(),
+            "{}",
+            String::from_utf8_lossy(&compiled.stderr)
+        );
+        let output = std::process::Command::new("timeout")
+            .arg("15s")
+            .arg(&binary)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         assert_eq!(String::from_utf8_lossy(&output.stdout),
             "=== PRINTABLE ITEM ===\nUser #1000: Lem\n=== PRINTABLE ITEM ===\nInvoice #5001: $199.99\n");
     }
@@ -283,7 +359,7 @@ fn test_e2e_control_flow_and_dynamic_alloc() {
 
         class App {
             start() {
-                final obj = LargeObject(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L)
+                final obj = new LargeObject(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L)
                 final cond = true
 
                 if (cond) {
@@ -302,10 +378,18 @@ fn test_e2e_control_flow_and_dynamic_alloc() {
     let lexer = Lexer::new(source_code);
     let mut parser = Parser::new(lexer);
     let program = parser.parse_program();
-    assert!(parser.diagnostics.is_empty(), "Parsing failed: {:?}", parser.diagnostics);
+    assert!(
+        parser.diagnostics.is_empty(),
+        "Parsing failed: {:?}",
+        parser.diagnostics
+    );
 
     let mut checker = TypeChecker::new();
-    assert!(checker.check_program(&program), "Type checking failed: {:?}", checker.diagnostics);
+    assert!(
+        checker.check_program(&program),
+        "Type checking failed: {:?}",
+        checker.diagnostics
+    );
 
     let mut builder = IrBuilder::new();
     let ir_program = builder.build_program(&program);
@@ -346,10 +430,18 @@ fn test_e2e_nested_cfg_and_logical_ops() {
     let lexer = Lexer::new(source_code);
     let mut parser = Parser::new(lexer);
     let program = parser.parse_program();
-    assert!(parser.diagnostics.is_empty(), "Parsing failed: {:?}", parser.diagnostics);
+    assert!(
+        parser.diagnostics.is_empty(),
+        "Parsing failed: {:?}",
+        parser.diagnostics
+    );
 
     let mut checker = TypeChecker::new();
-    assert!(checker.check_program(&program), "Type checking failed: {:?}", checker.diagnostics);
+    assert!(
+        checker.check_program(&program),
+        "Type checking failed: {:?}",
+        checker.diagnostics
+    );
 
     let mut builder = IrBuilder::new();
     let ir_program = builder.build_program(&program);
@@ -373,7 +465,7 @@ fn test_e2e_default_constructor_args() {
 
         class App {
             start() {
-                final user = User('Lem')
+                final user = new User('Lem')
             }
         }
     "#;
@@ -381,10 +473,18 @@ fn test_e2e_default_constructor_args() {
     let lexer = Lexer::new(source_code);
     let mut parser = Parser::new(lexer);
     let program = parser.parse_program();
-    assert!(parser.diagnostics.is_empty(), "Parsing failed: {:?}", parser.diagnostics);
+    assert!(
+        parser.diagnostics.is_empty(),
+        "Parsing failed: {:?}",
+        parser.diagnostics
+    );
 
     let mut checker = TypeChecker::new();
-    assert!(checker.check_program(&program), "Type checking failed: {:?}", checker.diagnostics);
+    assert!(
+        checker.check_program(&program),
+        "Type checking failed: {:?}",
+        checker.diagnostics
+    );
 }
 
 #[test]
@@ -402,7 +502,7 @@ fn test_e2e_definitely_returns_if_branches() {
 
         class App {
             start() {
-                final calc = Calculator()
+                final calc = new Calculator()
                 Console.printLine(calc.compute(true))
             }
         }
@@ -411,10 +511,18 @@ fn test_e2e_definitely_returns_if_branches() {
     let lexer = Lexer::new(source_code);
     let mut parser = Parser::new(lexer);
     let program = parser.parse_program();
-    assert!(parser.diagnostics.is_empty(), "Parsing failed: {:?}", parser.diagnostics);
+    assert!(
+        parser.diagnostics.is_empty(),
+        "Parsing failed: {:?}",
+        parser.diagnostics
+    );
 
     let mut checker = TypeChecker::new();
-    assert!(checker.check_program(&program), "Type checking failed: {:?}", checker.diagnostics);
+    assert!(
+        checker.check_program(&program),
+        "Type checking failed: {:?}",
+        checker.diagnostics
+    );
 
     let mut builder = IrBuilder::new();
     let ir_program = builder.build_program(&program);
@@ -439,10 +547,10 @@ fn test_e2e_go_style_zero_values() {
         class App {
             start() {
                 User user
-                final u1 = User()
-                final u2 = User(1000L)
-                final u3 = User(1000L, 'Lem')
-                final u4 = User(1000L, 'Lem', 35)
+                final u1 = new User()
+                final u2 = new User(1000L)
+                final u3 = new User(1000L, 'Lem')
+                final u4 = new User(1000L, 'Lem', 35)
 
                 Console.printLine(user.id())
                 Console.printLine(user.name())
@@ -457,10 +565,18 @@ fn test_e2e_go_style_zero_values() {
     let lexer = Lexer::new(source_code);
     let mut parser = Parser::new(lexer);
     let program = parser.parse_program();
-    assert!(parser.diagnostics.is_empty(), "Parsing failed: {:?}", parser.diagnostics);
+    assert!(
+        parser.diagnostics.is_empty(),
+        "Parsing failed: {:?}",
+        parser.diagnostics
+    );
 
     let mut checker = TypeChecker::new();
-    assert!(checker.check_program(&program), "Type checking failed: {:?}", checker.diagnostics);
+    assert!(
+        checker.check_program(&program),
+        "Type checking failed: {:?}",
+        checker.diagnostics
+    );
 
     let mut builder = IrBuilder::new();
     let ir_program = builder.build_program(&program);
@@ -496,10 +612,18 @@ fn test_e2e_go_zero_value_user() {
     let lexer = Lexer::new(source_code);
     let mut parser = Parser::new(lexer);
     let program = parser.parse_program();
-    assert!(parser.diagnostics.is_empty(), "Parsing failed: {:?}", parser.diagnostics);
+    assert!(
+        parser.diagnostics.is_empty(),
+        "Parsing failed: {:?}",
+        parser.diagnostics
+    );
 
     let mut checker = TypeChecker::new();
-    assert!(checker.check_program(&program), "Type checking failed: {:?}", checker.diagnostics);
+    assert!(
+        checker.check_program(&program),
+        "Type checking failed: {:?}",
+        checker.diagnostics
+    );
 
     let mut builder = IrBuilder::new();
     let ir_program = builder.build_program(&program);
@@ -524,10 +648,10 @@ fn test_e2e_unified_zero_value_instantiation() {
         class App {
             start() {
                 Account a1
-                final a2 = Account()
-                final a3 = Account(1000L)
-                final a4 = Account(1000L, 'Lem')
-                final a5 = Account(1000L, 'Lem', 500)
+                final a2 = new Account()
+                final a3 = new Account(1000L)
+                final a4 = new Account(1000L, 'Lem')
+                final a5 = new Account(1000L, 'Lem', 500)
 
                 Console.printLine(a1.balance())
                 Console.printLine(a2.balance())
@@ -541,10 +665,18 @@ fn test_e2e_unified_zero_value_instantiation() {
     let lexer = Lexer::new(source_code);
     let mut parser = Parser::new(lexer);
     let program = parser.parse_program();
-    assert!(parser.diagnostics.is_empty(), "Parsing failed: {:?}", parser.diagnostics);
+    assert!(
+        parser.diagnostics.is_empty(),
+        "Parsing failed: {:?}",
+        parser.diagnostics
+    );
 
     let mut checker = TypeChecker::new();
-    assert!(checker.check_program(&program), "Type checking failed: {:?}", checker.diagnostics);
+    assert!(
+        checker.check_program(&program),
+        "Type checking failed: {:?}",
+        checker.diagnostics
+    );
 
     let mut builder = IrBuilder::new();
     let ir_program = builder.build_program(&program);
@@ -563,7 +695,7 @@ fn test_type_checker_constructor_argument_types() {
 
         class App {
             start() {
-                final invalid = User('Lem', 1000L)
+                final invalid = new User('Lem', 1000L)
             }
         }
     "#;
@@ -575,8 +707,14 @@ fn test_type_checker_constructor_argument_types() {
 
     let mut checker = TypeChecker::new();
     let is_valid = checker.check_program(&program);
-    assert!(!is_valid, "Type checker should reject mismatched constructor argument types");
-    assert!(checker.diagnostics.iter().any(|d| d.message.contains("Expected") || d.message.contains("argument")));
+    assert!(
+        !is_valid,
+        "Type checker should reject mismatched constructor argument types"
+    );
+    assert!(checker
+        .diagnostics
+        .iter()
+        .any(|d| d.message.contains("Expected") || d.message.contains("argument")));
 }
 
 #[test]
@@ -596,7 +734,10 @@ fn test_type_checker_variable_decl_type_enforcement() {
 
     let mut checker = TypeChecker::new();
     let is_valid = checker.check_program(&program);
-    assert!(!is_valid, "Type checker should reject mismatched variable initializer type");
+    assert!(
+        !is_valid,
+        "Type checker should reject mismatched variable initializer type"
+    );
 }
 
 #[test]
@@ -618,7 +759,10 @@ fn test_type_checker_if_condition_bool_enforcement() {
 
     let mut checker = TypeChecker::new();
     let is_valid = checker.check_program(&program);
-    assert!(!is_valid, "Type checker should reject non-boolean if condition");
+    assert!(
+        !is_valid,
+        "Type checker should reject non-boolean if condition"
+    );
 }
 
 #[test]
@@ -790,10 +934,7 @@ fn test_e2e_reject_wrong_field_assignment_type() {
     let mut checker = TypeChecker::new();
     let valid = checker.check_program(&program);
 
-    assert!(
-        !valid,
-        "Ube must reject assigning string to int field"
-    );
+    assert!(!valid, "Ube must reject assigning string to int field");
 
     assert!(
         !checker.diagnostics.is_empty(),
@@ -812,7 +953,7 @@ fn test_e2e_reject_wrong_method_argument_type() {
 
         class App {
             start() {
-                final greeter = Greeter()
+                final greeter = new Greeter()
 
                 greeter.greet('wrong')
             }
@@ -886,7 +1027,8 @@ fn test_e2e_application_startup_uses_zero_initialization() {
 
     // Startup ignores constructor defaults and uses the shared zero initializer.
     assert!(
-        llvm_ir.contains("store i32 0") && !llvm_ir.contains("store i32 8080")
+        llvm_ir.contains("store i32 0")
+            && !llvm_ir.contains("store i32 8080")
             && llvm_ir.contains("@__ube.internal_zero(i8* null)"),
         "App startup did not use zero initialization:\n{}",
         llvm_ir
@@ -970,10 +1112,7 @@ fn test_e2e_reject_invalid_binary_operand_types() {
     let mut checker = TypeChecker::new();
     let valid = checker.check_program(&program);
 
-    assert!(
-        !valid,
-        "'and' must require bool operands"
-    );
+    assert!(!valid, "'and' must require bool operands");
 
     assert!(
         !checker.diagnostics.is_empty(),
@@ -1061,12 +1200,10 @@ fn test_e2e_unsupported_binary_never_panics_backend() {
     }
 
     // If the builder accepts it, the LLVM backend must not panic.
-    let result = std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| {
-            let mut emitter = TextualLlvmEmitter::new();
-            emitter.emit_program(&ir_program)
-        })
-    );
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut emitter = TextualLlvmEmitter::new();
+        emitter.emit_program(&ir_program)
+    }));
 
     assert!(
         result.is_ok(),
@@ -1111,7 +1248,7 @@ fn test_e2e_trait_declared_return_types_preserved_across_all_types() {
 
         class App {
             start() {
-                final s = Service(42, 1000L, 3.14, true, 'OK')
+                final s = new Service(42, 1000L, 3.14, true, 'OK')
                 Console.printLine(s.count())
                 Console.printLine(s.timestamp())
                 Console.printLine(s.ratio())
@@ -1199,7 +1336,9 @@ fn test_e2e_range_expression_emits_graceful_diagnostic() {
     let _ir_program = builder.build_program(&program);
 
     assert!(
-        !parser.diagnostics.is_empty() || !checker.diagnostics.is_empty() || !builder.diagnostics.is_empty(),
+        !parser.diagnostics.is_empty()
+            || !checker.diagnostics.is_empty()
+            || !builder.diagnostics.is_empty(),
         "Expected range expression '..' to produce diagnostic error"
     );
 }
@@ -1225,7 +1364,9 @@ fn test_e2e_bare_unsupported_function_call_emits_diagnostic() {
     let _ir_program = builder.build_program(&program);
 
     assert!(
-        !parser.diagnostics.is_empty() || !checker.diagnostics.is_empty() || !builder.diagnostics.is_empty(),
+        !parser.diagnostics.is_empty()
+            || !checker.diagnostics.is_empty()
+            || !builder.diagnostics.is_empty(),
         "Expected bare unsupported call 'doSomething()' to produce diagnostic error"
     );
 }
@@ -1252,7 +1393,9 @@ fn test_e2e_unsupported_member_access_emits_diagnostic() {
     let _ir_program = builder.build_program(&program);
 
     assert!(
-        !parser.diagnostics.is_empty() || !checker.diagnostics.is_empty() || !builder.diagnostics.is_empty(),
+        !parser.diagnostics.is_empty()
+            || !checker.diagnostics.is_empty()
+            || !builder.diagnostics.is_empty(),
         "Expected unresolvable member access to produce diagnostic error"
     );
 }
@@ -1278,7 +1421,9 @@ fn test_e2e_invalid_assignment_target_emits_diagnostic() {
     let _ir_program = builder.build_program(&program);
 
     assert!(
-        !parser.diagnostics.is_empty() || !checker.diagnostics.is_empty() || !builder.diagnostics.is_empty(),
+        !parser.diagnostics.is_empty()
+            || !checker.diagnostics.is_empty()
+            || !builder.diagnostics.is_empty(),
         "Expected invalid assignment target '(10 + 20) = 100' to produce diagnostic error"
     );
 }
@@ -1290,7 +1435,7 @@ fn test_e2e_optional_chaining_emits_diagnostic_until_supported() {
 
         class App {
             start() {
-                final u = User('Alice')
+                final u = new User('Alice')
                 Console.printLine(u?.name)
             }
         }
@@ -1307,7 +1452,9 @@ fn test_e2e_optional_chaining_emits_diagnostic_until_supported() {
     let _ir_program = builder.build_program(&program);
 
     assert!(
-        !parser.diagnostics.is_empty() || !checker.diagnostics.is_empty() || !builder.diagnostics.is_empty(),
+        !parser.diagnostics.is_empty()
+            || !checker.diagnostics.is_empty()
+            || !builder.diagnostics.is_empty(),
         "Expected optional member access '?.' to produce diagnostic error until supported"
     );
 }
@@ -1464,7 +1611,7 @@ fn test_e2e_try_raise_check_error_flow() {
             start() {
                 try {
                     Console.printLine('Before throw')
-                    throw(CustomError('Something went wrong'))
+                    throw(new CustomError('Something went wrong'))
         
                 }
                 catch (Error err) {
@@ -1532,7 +1679,8 @@ fn test_e2e_throw_outside_try_is_valid() {
 
     assert!(
         checker.diagnostics.is_empty(),
-        "Throw outside try must propagate: {:?}", checker.diagnostics
+        "Throw outside try must propagate: {:?}",
+        checker.diagnostics
     );
 }
 
@@ -1618,7 +1766,9 @@ fn test_e2e_raise_primitive_emits_diagnostic() {
     );
 
     assert!(
-        checker.diagnostics.iter().any(|d| d.message.contains("throw target must be a string or satisfy 'Error'")),
+        checker.diagnostics.iter().any(|d| d
+            .message
+            .contains("throw target must be a string or satisfy 'Error'")),
         "Expected primitive throw diagnostic, got: {:?}",
         checker.diagnostics
     );
@@ -1641,7 +1791,7 @@ fn test_e2e_raise_custom_class_error_trait() {
             start() {
                 try {
                     throw(
-                      CustomError(
+                      new CustomError(
                         404,
                         'Not Found'
                       )
@@ -1858,7 +2008,7 @@ fn test_e2e_channel_send_and_receive() {
     let source_code = r#"
         class App {
             start() {
-                final ch = Channel()
+                final ch = new Channel()
                 ch.send(100).await()
                 final val = ch.receive().await()
                 Console.printLine(val)
@@ -1915,8 +2065,15 @@ fn test_e2e_async_expression_spawn() {
 
     let mut builder = IrBuilder::new();
     let ir = builder.build_program(&program);
-    assert!(builder.diagnostics.is_empty(), "IR lowering failed: {:?}", builder.diagnostics);
-    assert!(ir.functions.iter().any(|function| function.class_name.starts_with("UbeAsyncExpr")));
+    assert!(
+        builder.diagnostics.is_empty(),
+        "IR lowering failed: {:?}",
+        builder.diagnostics
+    );
+    assert!(ir
+        .functions
+        .iter()
+        .any(|function| function.class_name.starts_with("UbeAsyncExpr")));
     let mut emitter = TextualLlvmEmitter::new();
     let llvm = emitter.emit_program(&ir);
     assert!(llvm.contains("@ube_async_expr_thunk_0"));
@@ -1928,7 +2085,7 @@ fn test_e2e_typed_closable_channel() {
     let source = r#"
         class App {
             start() {
-                (Channel of string) messages = (Channel of string)(2)
+                (Channel of string) messages = new (Channel of string)(2)
                 final receivedTask = messages.receive()
                 final sentTask = messages.send('hello')
                 final sent = sentTask.await()
@@ -1940,21 +2097,39 @@ fn test_e2e_typed_closable_channel() {
     "#;
     let mut parser = Parser::new(Lexer::new(source));
     let program = parser.parse_program();
-    assert!(parser.diagnostics.is_empty(), "Parsing typed channel failed: {:?}", parser.diagnostics);
+    assert!(
+        parser.diagnostics.is_empty(),
+        "Parsing typed channel failed: {:?}",
+        parser.diagnostics
+    );
     let mut checker = TypeChecker::new();
-    assert!(checker.check_program(&program), "Type checking typed channel failed: {:?}", checker.diagnostics);
+    assert!(
+        checker.check_program(&program),
+        "Type checking typed channel failed: {:?}",
+        checker.diagnostics
+    );
 
     let mut builder = IrBuilder::new();
     let ir = builder.build_program(&program);
-    assert!(builder.diagnostics.is_empty(), "IR lowering failed: {:?}", builder.diagnostics);
+    assert!(
+        builder.diagnostics.is_empty(),
+        "IR lowering failed: {:?}",
+        builder.diagnostics
+    );
     let mut emitter = TextualLlvmEmitter::new();
     let llvm = emitter.emit_program(&ir);
     assert!(llvm.contains("@ube_channel_create_capacity"));
     assert!(llvm.contains("call i8* @ube_channel_send_value_async("));
     assert!(llvm.contains("call i8* @ube_channel_recv_async("));
     assert!(llvm.contains("@ube_channel_close"));
-    assert!(!llvm.contains("call i1 @ube_channel_send("), "send must not block");
-    assert!(!llvm.contains("call i64 @ube_channel_recv("), "receive must not block");
+    assert!(
+        !llvm.contains("call i1 @ube_channel_send("),
+        "send must not block"
+    );
+    assert!(
+        !llvm.contains("call i64 @ube_channel_recv("),
+        "receive must not block"
+    );
 }
 
 #[test]
@@ -1980,14 +2155,26 @@ fn test_async_task_errors_route_to_try_catch() {
     "#;
     let mut parser = Parser::new(Lexer::new(source));
     let program = parser.parse_program();
-    assert!(parser.diagnostics.is_empty(), "Parsing failed: {:?}", parser.diagnostics);
+    assert!(
+        parser.diagnostics.is_empty(),
+        "Parsing failed: {:?}",
+        parser.diagnostics
+    );
 
     let mut checker = TypeChecker::new();
-    assert!(checker.check_program(&program), "Type checking failed: {:?}", checker.diagnostics);
+    assert!(
+        checker.check_program(&program),
+        "Type checking failed: {:?}",
+        checker.diagnostics
+    );
 
     let mut builder = IrBuilder::new();
     let ir = builder.build_program(&program);
-    assert!(builder.diagnostics.is_empty(), "IR lowering failed: {:?}", builder.diagnostics);
+    assert!(
+        builder.diagnostics.is_empty(),
+        "IR lowering failed: {:?}",
+        builder.diagnostics
+    );
 
     let mut emitter = TextualLlvmEmitter::new();
     let llvm = emitter.emit_program(&ir);
@@ -2213,7 +2400,7 @@ fn test_e2e_task_timeout_wraps_any_task() {
         
         class App {
             start() {
-                (Channel of int) inbox = (Channel of int)(1)
+                (Channel of int) inbox = new (Channel of int)(1)
                 try {
                     final quick = (Async.start(() => 500)).timeout(2000).await()
                     Console.printLine(quick)
@@ -2230,12 +2417,24 @@ fn test_e2e_task_timeout_wraps_any_task() {
 
     let mut parser = Parser::new(Lexer::new(source_code));
     let program = parser.parse_program();
-    assert!(parser.diagnostics.is_empty(), "Parsing timeout failed: {:?}", parser.diagnostics);
+    assert!(
+        parser.diagnostics.is_empty(),
+        "Parsing timeout failed: {:?}",
+        parser.diagnostics
+    );
     let mut checker = TypeChecker::new();
-    assert!(checker.check_program(&program), "Type checking timeout failed: {:?}", checker.diagnostics);
+    assert!(
+        checker.check_program(&program),
+        "Type checking timeout failed: {:?}",
+        checker.diagnostics
+    );
     let mut builder = IrBuilder::new();
     let ir = builder.build_program(&program);
-    assert!(builder.diagnostics.is_empty(), "IR lowering failed: {:?}", builder.diagnostics);
+    assert!(
+        builder.diagnostics.is_empty(),
+        "IR lowering failed: {:?}",
+        builder.diagnostics
+    );
     let llvm = TextualLlvmEmitter::new().emit_program(&ir);
     assert!(llvm.contains("call i8* @ube_task_timeout("));
 }
@@ -2254,10 +2453,14 @@ fn test_removed_concurrency_forms_are_rejected() {
     let program = parser.parse_program();
     let mut checker = TypeChecker::new();
     assert!(!checker.check_program(&program));
-    assert!(checker
-        .diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic.message.contains("Async.async(...) was removed")), "{:?}", checker.diagnostics);
+    assert!(
+        checker
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.message.contains("Async.async(...) was removed")),
+        "{:?}",
+        checker.diagnostics
+    );
 
     let task_arithmetic = r#"
         class App {
@@ -2309,12 +2512,24 @@ fn test_unguarded_await_failure_stops_or_propagates() {
     "#;
     let mut parser = Parser::new(Lexer::new(source));
     let program = parser.parse_program();
-    assert!(parser.diagnostics.is_empty(), "Parsing failed: {:?}", parser.diagnostics);
+    assert!(
+        parser.diagnostics.is_empty(),
+        "Parsing failed: {:?}",
+        parser.diagnostics
+    );
     let mut checker = TypeChecker::new();
-    assert!(checker.check_program(&program), "Type checking failed: {:?}", checker.diagnostics);
+    assert!(
+        checker.check_program(&program),
+        "Type checking failed: {:?}",
+        checker.diagnostics
+    );
     let mut builder = IrBuilder::new();
     let ir = builder.build_program(&program);
-    assert!(builder.diagnostics.is_empty(), "IR lowering failed: {:?}", builder.diagnostics);
+    assert!(
+        builder.diagnostics.is_empty(),
+        "IR lowering failed: {:?}",
+        builder.diagnostics
+    );
     let llvm = TextualLlvmEmitter::new().emit_program(&ir);
     assert!(llvm.contains("call void @ube_exception_set("));
     assert!(llvm.contains("call void @ube_exception_fail_unhandled()"));
@@ -2611,7 +2826,7 @@ fn test_e2e_financial_percent_and_rate_multiplication() {
         class App {
             start() {
                 final price = Money.php(1000)
-                final vat = Percent(12)
+                final vat = new Percent(12)
                 final tax = price.multiply(vat)
                 Console.printLine(tax.amount())
             }
@@ -2641,7 +2856,7 @@ fn test_e2e_geo_point_and_distance_getters() {
     let source_code = r#"
         class App {
             start() {
-                final p = GeoPoint(14.5995, 120.9842)
+                final p = new GeoPoint(14.5995, 120.9842)
                 Console.printLine(p.latitude())
                 Console.printLine(p.longitude())
                 final d = Distance.kilometers(5.5)
@@ -2674,8 +2889,8 @@ fn test_e2e_geo_distance_and_bearing() {
     let source_code = r#"
         class App {
             start() {
-                final home = GeoPoint(14.58, 121.12)
-                final provider = GeoPoint(14.60, 121.10)
+                final home = new GeoPoint(14.58, 121.12)
+                final provider = new GeoPoint(14.60, 121.10)
                 final dist = home.distanceTo(provider)
                 Console.printLine(dist.kilometers())
                 final bearing = home.bearingTo(provider)
@@ -2707,10 +2922,10 @@ fn test_e2e_geo_bounds_contains() {
     let source_code = r#"
         class App {
             start() {
-                final sw = GeoPoint(14.0, 120.0)
-                final ne = GeoPoint(15.0, 121.0)
-                final bounds = GeoBounds(sw, ne)
-                final target = GeoPoint(14.5, 120.5)
+                final sw = new GeoPoint(14.0, 120.0)
+                final ne = new GeoPoint(15.0, 121.0)
+                final bounds = new GeoBounds(sw, ne)
+                final target = new GeoPoint(14.5, 120.5)
                 Console.printLine(bounds.contains(target))
             }
         }
@@ -3182,7 +3397,7 @@ fn test_server_route_registration_and_response_factories_typecheck() {
     let source_code = r#"
         class App {
             start() {
-                final server = Server()
+                final server = new Server()
                 server.get('/users', (Request request) => {
                     return Response.ok('User list')
                 })
@@ -3217,7 +3432,7 @@ fn test_server_request_path_query_headers_typecheck() {
     let source_code = r#"
         class App {
             start() {
-                final server = Server()
+                final server = new Server()
                 server.get('/users/{id}', (Request request) => {
                     final id = request.pathLong('id')
                     final auth = request.header('Authorization')
@@ -3254,7 +3469,7 @@ fn test_server_java_handler_and_try_syntax_typecheck() {
         
         class App {
             start() {
-                final server = Server()
+                final server = new Server()
                 server.get('/api/data', (Request request) => {
                     try {
                         final val = request.query('search')
@@ -3294,7 +3509,7 @@ fn test_server_tls_and_lifecycle_syntax_typecheck() {
     let source_code = r#"
         class App {
             start() {
-                final server = Server()
+                final server = new Server()
                 server.tls('cert.pem', 'key.pem')
                 server.start(8080)
                 server.stop()
@@ -3325,7 +3540,7 @@ fn test_server_http_protocol_versions_syntax_typecheck() {
     let source_code = r#"
         class App {
             start() {
-                final server = Server()
+                final server = new Server()
                 server.enableHttp2()
                 server.enableHttp3(443)
                 server.get('/protocol', (Request request) => {
@@ -3591,7 +3806,7 @@ fn test_e2e_non_nullable_declaration_default_constructor_valid() {
         class App {
             start() {
                 User u1
-                User u2 = User()
+                User u2 = new User()
             }
         }
     "#;
@@ -3629,7 +3844,11 @@ fn test_e2e_non_nullable_declaration_null_assignment_invalid() {
     let lexer = Lexer::new(source_code);
     let mut parser = Parser::new(lexer);
     let program = parser.parse_program();
-    assert!(parser.diagnostics.is_empty(), "Parsing failed: {:?}", parser.diagnostics);
+    assert!(
+        parser.diagnostics.is_empty(),
+        "Parsing failed: {:?}",
+        parser.diagnostics
+    );
 
     let mut checker = TypeChecker::new();
     let is_valid = checker.check_program(&program);
@@ -3668,7 +3887,11 @@ fn test_e2e_return_inside_try_is_valid() {
     let mut checker = TypeChecker::new();
     let is_valid = checker.check_program(&program);
 
-    assert!(is_valid, "Return inside try must be valid: {:?}", checker.diagnostics);
+    assert!(
+        is_valid,
+        "Return inside try must be valid: {:?}",
+        checker.diagnostics
+    );
 }
 
 #[test]

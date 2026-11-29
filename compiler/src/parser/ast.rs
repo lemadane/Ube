@@ -148,8 +148,14 @@ pub struct SwitchCase {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ExprKind {
     // Inserted only in the branch guarded by a runtime type test.
-    Narrow { value: Box<Expr>, target: TypeSpec },
-    TypeApply { target: Box<Expr>, types: Vec<TypeSpec> },
+    Narrow {
+        value: Box<Expr>,
+        target: TypeSpec,
+    },
+    TypeApply {
+        target: Box<Expr>,
+        types: Vec<TypeSpec>,
+    },
     IntLiteral(i64),
     LongLiteral(i64),
     DecimalLiteral(f64),
@@ -160,7 +166,11 @@ pub enum ExprKind {
     HtmlTemplate(Vec<(Expr, u8)>),
     SqlTemplate(Vec<(Expr, bool)>),
     // Internal iterable for a for-range loop; never materialized as a collection.
-    RangeIterator { start: Box<Expr>, end: Box<Expr>, step: Box<Expr> },
+    RangeIterator {
+        start: Box<Expr>,
+        end: Box<Expr>,
+        step: Box<Expr>,
+    },
     BoolLiteral(bool),
     NullLiteral,
     Identifier(String),

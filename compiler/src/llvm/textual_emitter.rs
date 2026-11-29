@@ -14,8 +14,14 @@ pub struct TextualLlvmEmitter {
     current_return_type: Type,
     task_thunks: Vec<String>,
     slots: HashMap<Register, Type>,
-    signatures: HashMap<(String,String), Vec<Type>>,
+    signatures: HashMap<(String, String), Vec<Type>>,
     yielding: HashMap<(String, String), usize>,
+}
+
+impl Default for TextualLlvmEmitter {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl TextualLlvmEmitter {
@@ -35,8 +41,23 @@ impl TextualLlvmEmitter {
 
     pub fn emit_program(&mut self, ir_program: &IrProgram) -> String {
         self.output.clear();
-        self.yielding = ir_program.functions.iter().filter_map(|f| async_lowering::layout(f).map(|size| ((f.class_name.clone(), f.name.clone()), size))).collect();
-        self.signatures = ir_program.functions.iter().map(|f| ((f.class_name.clone(), f.name.clone()), f.params.iter().map(|(_,t)| t.clone()).collect())).collect();
+        self.yielding = ir_program
+            .functions
+            .iter()
+            .filter_map(|f| {
+                async_lowering::layout(f).map(|size| ((f.class_name.clone(), f.name.clone()), size))
+            })
+            .collect();
+        self.signatures = ir_program
+            .functions
+            .iter()
+            .map(|f| {
+                (
+                    (f.class_name.clone(), f.name.clone()),
+                    f.params.iter().map(|(_, t)| t.clone()).collect(),
+                )
+            })
+            .collect();
         self.class_map = ir_program
             .classes
             .iter()
@@ -54,18 +75,36 @@ impl TextualLlvmEmitter {
         self.output.push_str("declare i8* @ube_task_spawn_poll(i64, i8*, i64)\ndeclare { i64, i64 } @ube_poll_get(i8*, i64)\ndeclare void @ube_poll_set(i8*, i64, i64, i64, i1)\ndeclare i64 @ube_poll_pc(i8*)\ndeclare i1 @ube_poll_step(i8*, i64)\ndeclare i1 @ube_poll_await(i8*, i8*)\ndeclare { i64, i64 } @ube_poll_value(i8*)\ndeclare void @ube_poll_finish(i8*, i64, i64)\n");
         self.output.push_str("declare void @ube_type_method(i8*, i8*, i8*)\ndeclare i1 @ube_object_satisfies(i8*, i8*)\ndeclare i8* @ube_object_method(i8*, i8*)\ndeclare void @ube_object_register(i8*, i8*)\ndeclare i1 @ube_object_is(i8*, i8*)\ndeclare i8* @ube_exception_create(i8*, i8*, i8*, i8*)\ndeclare i8* @ube_exception_object(i8*)\ndeclare i8* @ube_exception_take()\ndeclare void @ube_exception_set(i8*)\ndeclare void @ube_exception_suppress(i8*, i8*)\ndeclare i8* @ube_exception_poll_cancel()\ndeclare void @ube_exception_fail_unhandled()\n");
         self.output.push_str("declare i64 @ube_mockery_create()\ndeclare void @ube_mockery_allow(i64, i8*)\ndeclare void @ube_mockery_throws(i64, i8*, i8*)\ndeclare void @ube_mockery_verify(i64, i8*, i32)\ndeclare i64 @ube_mockery_calls(i64, i8*)\ndeclare void @ube_mockery_verify_no_calls(i64)\ndeclare void @ube_mockery_reset(i64)\ndeclare void @ube_mockery_clearCalls(i64)\ndeclare void @ube_mockery_dispose(i64)\ndeclare void @ube_mockery_call_void(i64, i8*)\n");
-        for (kind, ty) in [("int", "i32"), ("long", "i64"), ("byte", "i8"), ("bool", "i1"), ("decimal", "double"), ("string", "i8*")] {
+        for (kind, ty) in [
+            ("int", "i32"),
+            ("long", "i64"),
+            ("byte", "i8"),
+            ("bool", "i1"),
+            ("decimal", "double"),
+            ("string", "i8*"),
+        ] {
             self.output.push_str(&format!("declare void @ube_mockery_return_{kind}(i64, i8*, {ty})\ndeclare {ty} @ube_mockery_call_{kind}(i64, i8*)\n"));
         }
-        self.output.push_str("declare void @ube_testicle_check(i1, i8*)\n");
+        self.output
+            .push_str("declare void @ube_testicle_check(i1, i8*)\n");
         self.output.push_str("declare { i8*, i64 } @ube_gc_allocate(i64, i64, i64*, i64)\ndeclare void @ube_gc_frame_enter()\ndeclare void @ube_gc_frame_pin(i64, i8*)\ndeclare void @ube_gc_frame_leave(i8*)\ndeclare void @ube_gc_escape(i8*)\ndeclare i1 @ube_gc_root_remove(i64)\ndeclare void @ube_gc_store_reference(i8*, i64, i8*)\ndeclare i8* @ube_gc_load_reference(i8*, i64, i64)\ndeclare i1 @ube_gc_try_collect()\ndeclare i64 @ube_gc_object_count()\ndeclare i64 @ube_gc_reclaimed_count()\n");
         self.output.push_str("declare void @ube_trace_enter(i8*)\ndeclare void @ube_trace_location(i8*)\ndeclare void @ube_trace_leave()\ndeclare void @ube_trace_suspend()\ndeclare i8* @ube_exception_stacktrace(i8*)\n");
         self.output.push_str("declare i8* @ube_to_xml(i64, i64, i64, i8*, i8*)\ndeclare i8* @ube_xml_options_create()\n");
-        for class in ["XmlElement","XmlOptions"] {
+        for class in ["XmlElement", "XmlOptions"] {
             for method in crate::builtins::xml_methods(class) {
-                if method.symbol.starts_with("ube_xmlement_"){continue;}
-                let params=std::iter::once("i8*".to_string()).chain(method.params.iter().map(|ty|self.type_to_llvm(ty))).collect::<Vec<_>>().join(", ");
-                self.output.push_str(&format!("declare {} @{}({})\n",self.type_to_llvm(&method.result),method.symbol,params));
+                if method.symbol.starts_with("ube_xmlement_") {
+                    continue;
+                }
+                let params = std::iter::once("i8*".to_string())
+                    .chain(method.params.iter().map(|ty| self.type_to_llvm(ty)))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                self.output.push_str(&format!(
+                    "declare {} @{}({})\n",
+                    self.type_to_llvm(&method.result),
+                    method.symbol,
+                    params
+                ));
             }
         }
         // External runtime declarations
@@ -75,22 +114,31 @@ impl TextualLlvmEmitter {
         self.output.push_str("declare i8* @ube_alloc(i64, i64)\n");
         self.output.push_str("declare i8* @ube_env_get(i8*)\ndeclare i8* @ube_env_require(i8*)\ndeclare i1 @ube_env_has(i8*)\n");
         self.output.push_str("declare i8* @ube_console_read()\n");
-        self.output.push_str("declare i8* @ube_console_read_line()\n");
-        self.output.push_str("declare void @ube_output_str(i32, i8*)\n");
-        self.output.push_str("declare void @ube_output_i64(i32, i64)\n");
-        self.output.push_str("declare void @ube_output_f64(i32, double)\n");
-        self.output.push_str("declare void @ube_output_bool(i32, i1)\n");
+        self.output
+            .push_str("declare i8* @ube_console_read_line()\n");
+        self.output
+            .push_str("declare void @ube_output_str(i32, i8*)\n");
+        self.output
+            .push_str("declare void @ube_output_i64(i32, i64)\n");
+        self.output
+            .push_str("declare void @ube_output_f64(i32, double)\n");
+        self.output
+            .push_str("declare void @ube_output_bool(i32, i1)\n");
         self.output.push_str("declare void @ube_observability_start(i64)\ndeclare void @ube_observability_stop()\ndeclare void @ube_health_ready(i1)\ndeclare void @ube_metrics_increment(i8*)\ndeclare void @ube_metrics_add(i8*, double)\ndeclare void @ube_metrics_gauge(i8*, double)\ndeclare void @ube_metrics_record(i8*, double)\n");
         self.output.push_str("declare void @ube_args_init(i32, i8**)\ndeclare i8* @ube_console_args()\ndeclare i32 @ube_args_len(i8*)\ndeclare i8* @ube_args_get(i8*, i32)\n");
         self.output.push_str("declare i8* @ube_cache_memory(i64)\ndeclare i8* @ube_cache_open(i8*, i64)\ndeclare i8* @ube_cache_open_buffered(i8*, i64)\ndeclare i8* @ube_cache_connect(i8*, i8*)\ndeclare i8* @ube_cache_get(i8*, i8*)\ndeclare void @ube_cache_set(i8*, i8*, i8*, i64)\ndeclare i1 @ube_cache_add(i8*, i8*, i8*, i64)\ndeclare i64 @ube_cache_increment(i8*, i8*, i64)\ndeclare i1 @ube_cache_delete(i8*, i8*)\ndeclare void @ube_cache_listen(i8*, i8*, i8*)\ndeclare void @ube_cache_close(i8*)\n");
         self.output.push_str("declare i8* @ube_kv_open(i8*)\ndeclare i8* @ube_kv_open_buffered(i8*)\ndeclare i8* @ube_kv_get(i8*, i8*)\ndeclare void @ube_kv_set(i8*, i8*, i8*)\ndeclare i1 @ube_kv_add(i8*, i8*, i8*)\ndeclare i1 @ube_kv_has(i8*, i8*)\ndeclare i1 @ube_kv_delete(i8*, i8*)\ndeclare i64 @ube_kv_increment(i8*, i8*, i64)\ndeclare void @ube_kv_close(i8*)\ndeclare void @ube_json_class(i8*)\ndeclare void @ube_json_field(i8*, i8*, i8*, i64, i64, i64, i64, i64)\ndeclare i8* @ube_to_json(i64, i64, i64, i8*)\ndeclare i8* @ube_jsonobject_get_object(i8*, i8*)\ndeclare i8* @ube_jsonobject_get_array(i8*, i8*)\ndeclare i32 @ube_jsonarray_len(i8*)\ndeclare i8* @ube_jsonarray_get(i8*, i32)\ndeclare i8* @ube_jsonarray_get_string(i8*, i32)\n");
-        self.output.push_str("declare void @ube_log_set_level(i8*)\n");
-        self.output.push_str("declare void @ube_log_put(i8*, i8*)\n");
+        self.output
+            .push_str("declare void @ube_log_set_level(i8*)\n");
+        self.output
+            .push_str("declare void @ube_log_put(i8*, i8*)\n");
         self.output.push_str("declare i8* @ube_log_get(i8*)\n");
         self.output.push_str("declare void @ube_log_remove(i8*)\n");
         self.output.push_str("declare void @ube_log_clear()\n");
-        self.output.push_str("declare i8* @ube_format_value(i32, i64, i64)\n");
-        self.output.push_str("declare i1 @ube_string_equal(i8*, i8*)\n");
+        self.output
+            .push_str("declare i8* @ube_format_value(i32, i64, i64)\n");
+        self.output
+            .push_str("declare i1 @ube_string_equal(i8*, i8*)\n");
         self.output
             .push_str("declare i8* @ube_string_concat(i8*, i8*)\n");
         self.output.push_str("declare i8* @ube_list_create()\n");
@@ -103,7 +151,8 @@ impl TextualLlvmEmitter {
         self.output
             .push_str("declare void @ube_map_put(i8*, i64, i64)\ndeclare void @ube_map_put_typed(i8*, i64, i64, i64, i8*, i64, i64, i64, i8*)\n");
         self.output.push_str("declare i64 @ube_map_get(i8*, i64)\n");
-        self.output.push_str("declare i1 @ube_map_contains_key(i8*, i64)\n");
+        self.output
+            .push_str("declare i1 @ube_map_contains_key(i8*, i64)\n");
         self.output.push_str("declare i64 @ube_map_len(i8*)\n");
         self.output.push_str("declare i8* @ube_task_create(i64)\n");
         self.output
@@ -118,7 +167,8 @@ impl TextualLlvmEmitter {
             .push_str("declare void @ube_task_context_set_value(i8*, i64, i64, i64)\n");
         self.output
             .push_str("declare { i64, i64 } @ube_task_context_get_value(i8*, i64)\n");
-        self.output.push_str("declare { i64, i64 } @ube_task_await_value(i8*)\n");
+        self.output
+            .push_str("declare { i64, i64 } @ube_task_await_value(i8*)\n");
         self.output
             .push_str("declare %Error* @ube_task_last_error()\n");
         self.output
@@ -142,8 +192,10 @@ impl TextualLlvmEmitter {
         self.output
             .push_str("declare i8* @ube_task_all_settled_async(i8*)\n");
         self.output.push_str("declare i1 @ube_task_cancel(i8*)\n");
-        self.output.push_str("declare i1 @ube_task_is_completed(i8*)\n");
-        self.output.push_str("declare i1 @ube_task_was_cancelled(i8*)\n");
+        self.output
+            .push_str("declare i1 @ube_task_is_completed(i8*)\n");
+        self.output
+            .push_str("declare i1 @ube_task_was_cancelled(i8*)\n");
         self.output
             .push_str("declare i8* @ube_task_timeout(i8*, i64)\n");
         self.output
@@ -215,10 +267,14 @@ impl TextualLlvmEmitter {
             .push_str("declare i8* @ube_currency_code(i8*)\n");
         self.output
             .push_str("declare i8* @ube_money_create(double, i8*)\n");
-        self.output.push_str("declare i8* @ube_money_parse(i8*, i8*)\n");
-        self.output.push_str("declare i8* @ube_money_amount_text(i8*)\n");
-        self.output.push_str("declare i8* @ube_money_multiply_percent_text(i8*, i8*)\n");
-        self.output.push_str("declare i8* @ube_money_convert_exact(i8*, i8*, i8*)\n");
+        self.output
+            .push_str("declare i8* @ube_money_parse(i8*, i8*)\n");
+        self.output
+            .push_str("declare i8* @ube_money_amount_text(i8*)\n");
+        self.output
+            .push_str("declare i8* @ube_money_multiply_percent_text(i8*, i8*)\n");
+        self.output
+            .push_str("declare i8* @ube_money_convert_exact(i8*, i8*, i8*)\n");
         self.output.push_str("declare i8* @ube_money_php(double)\n");
         self.output.push_str("declare i8* @ube_money_usd(double)\n");
         self.output.push_str("declare i8* @ube_money_eur(double)\n");
@@ -379,45 +435,100 @@ impl TextualLlvmEmitter {
         for &class in crate::builtins::SQLITE_CLASSES {
             for method in crate::builtins::sqlite_methods(class) {
                 let mut params = Vec::new();
-                if !method.is_static { params.push(format!("%{}*", class)); }
+                if !method.is_static {
+                    params.push(format!("%{}*", class));
+                }
                 params.extend(method.params.iter().map(|ty| self.type_to_llvm(ty)));
-                self.output.push_str(&format!("declare {} @{}({})\n", self.type_to_llvm(&method.result), method.symbol, params.join(", ")));
+                self.output.push_str(&format!(
+                    "declare {} @{}({})\n",
+                    self.type_to_llvm(&method.result),
+                    method.symbol,
+                    params.join(", ")
+                ));
             }
         }
         self.output.push_str("declare %OrmModel* @ube_orm_model(%SQL*, i8*, i8*)\ndeclare %OrmModel* @ube_orm_using(%OrmModel*, %SQLTransaction*)\ndeclare void @ube_orm_migrate(%OrmModel*)\ndeclare i64 @ube_orm_create(%OrmModel*, %SQLParams*)\ndeclare i64 @ube_orm_save(%OrmModel*, %SQLParams*)\ndeclare %SQLResult* @ube_orm_find(%OrmModel*, i64)\ndeclare %SQLResult* @ube_orm_get(%OrmModel*, i64)\ndeclare i64 @ube_orm_delete(%OrmModel*, i64)\ndeclare void @ube_orm_model_close(%OrmModel*)\ndeclare %OrmQuery* @ube_orm_query(%OrmModel*)\ndeclare %OrmQuery* @ube_orm_join(%OrmQuery*, %OrmModel*, i8*, i8*, i8*, i1)\ndeclare %OrmQuery* @ube_orm_order_by(%OrmQuery*, i8*, i8*)\ndeclare %OrmQuery* @ube_orm_limit(%OrmQuery*, i32)\ndeclare %OrmQuery* @ube_orm_offset(%OrmQuery*, i32)\ndeclare %OrmQuery* @ube_orm_where_null(%OrmQuery*, i8*, i1)\ndeclare %SQLResult* @ube_orm_all(%OrmQuery*)\ndeclare %SQLResult* @ube_orm_first(%OrmQuery*)\ndeclare i64 @ube_orm_count(%OrmQuery*)\ndeclare void @ube_orm_query_close(%OrmQuery*)\n");
-        for (suffix, ty) in [("int", "i32"), ("long", "i64"), ("decimal", "double"), ("bool", "i1"), ("string", "i8*")] {
-            self.output.push_str(&format!("declare %OrmQuery* @ube_orm_where_{}(%OrmQuery*, i8*, i8*, {})\n", suffix, ty));
+        for (suffix, ty) in [
+            ("int", "i32"),
+            ("long", "i64"),
+            ("decimal", "double"),
+            ("bool", "i1"),
+            ("string", "i8*"),
+        ] {
+            self.output.push_str(&format!(
+                "declare %OrmQuery* @ube_orm_where_{}(%OrmQuery*, i8*, i8*, {})\n",
+                suffix, ty
+            ));
         }
         self.output.push_str("declare %OrmQuery* @ube_orm_select(%OrmQuery*, i8*, i1)\ndeclare %OrmQuery* @ube_orm_where_group(%OrmQuery*, %OrmQuery*, i1)\ndeclare %OrmQuery* @ube_orm_or_where_null(%OrmQuery*, i8*, i1)\ndeclare %SQLResult* @ube_orm_aggregate(%OrmQuery*, i8*, i8*)\n");
-        for (suffix, ty) in [("int", "i32"), ("long", "i64"), ("decimal", "double"), ("bool", "i1"), ("string", "i8*")] {
-            self.output.push_str(&format!("declare %OrmQuery* @ube_orm_or_where_{suffix}(%OrmQuery*, i8*, i8*, {ty})\n"));
+        for (suffix, ty) in [
+            ("int", "i32"),
+            ("long", "i64"),
+            ("decimal", "double"),
+            ("bool", "i1"),
+            ("string", "i8*"),
+        ] {
+            self.output.push_str(&format!(
+                "declare %OrmQuery* @ube_orm_or_where_{suffix}(%OrmQuery*, i8*, i8*, {ty})\n"
+            ));
         }
-        self.output.push_str("declare %SQLStatement* @ube_sql_template_empty()\n");
-        for (suffix, ty) in [("literal", "i8*"), ("string", "i8*"), ("int", "i32"), ("long", "i64"), ("decimal", "double"), ("bool", "i1")] {
-            self.output.push_str(&format!("declare %SQLStatement* @ube_sql_template_{suffix}(%SQLStatement*, {ty})\n"));
+        self.output
+            .push_str("declare %SQLStatement* @ube_sql_template_empty()\n");
+        for (suffix, ty) in [
+            ("literal", "i8*"),
+            ("string", "i8*"),
+            ("int", "i32"),
+            ("long", "i64"),
+            ("decimal", "double"),
+            ("bool", "i1"),
+        ] {
+            self.output.push_str(&format!(
+                "declare %SQLStatement* @ube_sql_template_{suffix}(%SQLStatement*, {ty})\n"
+            ));
         }
         for &class in crate::builtins::SQL_CLASSES {
             for method in crate::builtins::sql_methods(class) {
                 let mut params = Vec::new();
-                if !method.is_static { params.push(format!("%{}*", class)); }
+                if !method.is_static {
+                    params.push(format!("%{}*", class));
+                }
                 params.extend(method.params.iter().map(|ty| self.type_to_llvm(ty)));
-                self.output.push_str(&format!("declare {} @{}({})\n", self.type_to_llvm(&method.result), method.symbol, params.join(", ")));
+                self.output.push_str(&format!(
+                    "declare {} @{}({})\n",
+                    self.type_to_llvm(&method.result),
+                    method.symbol,
+                    params.join(", ")
+                ));
             }
         }
         for &class in crate::rest_in_peace::CLASSES {
             for method in crate::rest_in_peace::methods(class) {
                 let mut params = Vec::new();
-                if !method.is_static { params.push(format!("%{}*", class)); }
+                if !method.is_static {
+                    params.push(format!("%{}*", class));
+                }
                 params.extend(method.params.iter().map(|ty| self.type_to_llvm(ty)));
-                self.output.push_str(&format!("declare {} @{}({})\n", self.type_to_llvm(&method.result), method.symbol, params.join(", ")));
+                self.output.push_str(&format!(
+                    "declare {} @{}({})\n",
+                    self.type_to_llvm(&method.result),
+                    method.symbol,
+                    params.join(", ")
+                ));
             }
         }
         for &class in crate::builtins::AUTH_CLASSES {
             for method in crate::builtins::auth_methods(class) {
                 let mut params = Vec::new();
-                if !method.is_static { params.push(format!("%{}*", class)); }
+                if !method.is_static {
+                    params.push(format!("%{}*", class));
+                }
                 params.extend(method.params.iter().map(|ty| self.type_to_llvm(ty)));
-                self.output.push_str(&format!("declare {} @{}({})\n", self.type_to_llvm(&method.result), method.symbol, params.join(", ")));
+                self.output.push_str(&format!(
+                    "declare {} @{}({})\n",
+                    self.type_to_llvm(&method.result),
+                    method.symbol,
+                    params.join(", ")
+                ));
             }
         }
         self.output.push_str("declare i8* @ube_file_open(i8*)\n");
@@ -476,8 +587,7 @@ impl TextualLlvmEmitter {
             .push_str("declare i8* @ube_request_query(i8*, i8*)\n");
         self.output
             .push_str("declare i8* @ube_request_header(i8*, i8*)\n");
-        self.output
-            .push_str("declare i8* @ube_request_body(i8*)\n");
+        self.output.push_str("declare i8* @ube_request_body(i8*)\n");
         self.output
             .push_str("declare i1 @ube_request_has_bearer_token(i8*)\n");
         self.output
@@ -496,18 +606,30 @@ impl TextualLlvmEmitter {
             .push_str("declare i8* @ube_request_protocol(i8*)\n");
         self.output
             .push_str("declare i1 @ube_request_is_http3(i8*)\n");
-        self.output.push_str("declare i32 @ube_server_http3_port(%Server*)\n");
-        self.output.push_str("declare %Response* @ube_response_redirect(i8*)\n");
-        self.output.push_str("declare %Response* @ube_response_html(i8*)\n");
-        self.output.push_str("declare %Response* @ube_response_json(i8*)\n");
-        self.output.push_str("declare i8* @ube_html_escape(i8*, i32)\n");
-        self.output.push_str("declare i8* @ube_html_identity(i8*)\n");
-        self.output.push_str("declare %Session* @ube_request_session(%Request*)\n");
-        self.output.push_str("declare i8* @ube_session_get(%Session*, i8*)\n");
-        self.output.push_str("declare void @ube_session_set(%Session*, i8*, i8*)\n");
-        self.output.push_str("declare void @ube_session_remove(%Session*, i8*)\n");
-        self.output.push_str("declare void @ube_session_regenerate(%Session*)\n");
-        self.output.push_str("declare void @ube_session_destroy(%Session*)\n");
+        self.output
+            .push_str("declare i32 @ube_server_http3_port(%Server*)\n");
+        self.output
+            .push_str("declare %Response* @ube_response_redirect(i8*)\n");
+        self.output
+            .push_str("declare %Response* @ube_response_html(i8*)\n");
+        self.output
+            .push_str("declare %Response* @ube_response_json(i8*)\n");
+        self.output
+            .push_str("declare i8* @ube_html_escape(i8*, i32)\n");
+        self.output
+            .push_str("declare i8* @ube_html_identity(i8*)\n");
+        self.output
+            .push_str("declare %Session* @ube_request_session(%Request*)\n");
+        self.output
+            .push_str("declare i8* @ube_session_get(%Session*, i8*)\n");
+        self.output
+            .push_str("declare void @ube_session_set(%Session*, i8*, i8*)\n");
+        self.output
+            .push_str("declare void @ube_session_remove(%Session*, i8*)\n");
+        self.output
+            .push_str("declare void @ube_session_regenerate(%Session*)\n");
+        self.output
+            .push_str("declare void @ube_session_destroy(%Session*)\n");
         self.output.push_str("declare i8* @ube_bytes_create(i64)\n");
         self.output.push_str("declare void @ube_bytes_free(i8*)\n");
         self.output
@@ -574,7 +696,12 @@ impl TextualLlvmEmitter {
                 let field = self.type_to_llvm(ty);
                 field.ends_with('*').then(|| format!("i64 ptrtoint ({}* getelementptr (%{}, %{}* null, i32 0, i32 {}) to i64)", field, class.name, class.name, index))
             }).collect::<Vec<_>>();
-            self.output.push_str(&format!("@ube_gc_layout_{} = private constant [{} x i64] [{}]\n", class.name, edges.len(), edges.join(", ")));
+            self.output.push_str(&format!(
+                "@ube_gc_layout_{} = private constant [{} x i64] [{}]\n",
+                class.name,
+                edges.len(),
+                edges.join(", ")
+            ));
         }
         let builtins = vec![
             ("GenericError", "i8*"),
@@ -682,14 +809,27 @@ impl TextualLlvmEmitter {
         // A module initializer registers structural signatures and C-ABI method addresses.
         // Identity uses names/signatures, never module-local pointer addresses.
         self.output.push_str("@llvm.global_ctors = appending global [1 x { i32, void ()*, i8* }] [{ i32, void ()*, i8* } { i32 65535, void ()* @ube_register_types, i8* null }]\n");
-        self.output.push_str("define private void @ube_register_types() {\nentry:\n");
+        self.output
+            .push_str("define private void @ube_register_types() {\nentry:\n");
         self.emit_json_schemas(ir_program);
         for function in &ir_program.functions {
-            if !self.class_map.contains_key(&function.class_name) || function.is_async || function.is_static { continue; }
+            if !self.class_map.contains_key(&function.class_name)
+                || function.is_async
+                || function.is_static
+            {
+                continue;
+            }
             let name = self.emit_operand(&IrOperand::ConstantString(function.class_name.clone()));
-            let params: Vec<_> = function.params.iter().map(|(_,t)| t.clone()).collect();
-            let signature = self.emit_operand(&IrOperand::ConstantString(method_signature(&function.name, &params, &function.return_type)));
-            let arguments = std::iter::once(self.type_to_llvm(&function.receiver.1)).chain(params.iter().map(|t| self.type_to_llvm(t))).collect::<Vec<_>>().join(", ");
+            let params: Vec<_> = function.params.iter().map(|(_, t)| t.clone()).collect();
+            let signature = self.emit_operand(&IrOperand::ConstantString(method_signature(
+                &function.name,
+                &params,
+                &function.return_type,
+            )));
+            let arguments = std::iter::once(self.type_to_llvm(&function.receiver.1))
+                .chain(params.iter().map(|t| self.type_to_llvm(t)))
+                .collect::<Vec<_>>()
+                .join(", ");
             self.output.push_str(&format!("  call void @ube_type_method(i8* {}, i8* {}, i8* bitcast ({} ({})* @{}_{} to i8*))\n", name, signature, self.type_to_llvm(&function.return_type), arguments, function.class_name, function.name));
         }
         self.output.push_str("  ret void\n}\n\n");
@@ -700,7 +840,10 @@ impl TextualLlvmEmitter {
             let func_str = self.emit_function(func);
             self.output.push_str(&func_str);
             self.output.push('\n');
-            if self.yielding.contains_key(&(func.class_name.clone(), func.name.clone())) {
+            if self
+                .yielding
+                .contains_key(&(func.class_name.clone(), func.name.clone()))
+            {
                 let poll = self.emit_poll_function(func);
                 self.output.push_str(&poll);
             }
@@ -725,24 +868,33 @@ impl TextualLlvmEmitter {
                 .push_str("define i32 @main(i32 %argc, i8** %argv) {\n");
             self.output.push_str("entry:\n");
             self.output.push_str("  call void @ube_runtime_init()\n");
-            self.output.push_str("  call void @ube_args_init(i32 %argc, i8** %argv)\n");
-            if ir_program.functions.iter().any(|f| f.class_name == "__ube.internal" && f.name == "statics") {
+            self.output
+                .push_str("  call void @ube_args_init(i32 %argc, i8** %argv)\n");
+            if ir_program
+                .functions
+                .iter()
+                .any(|f| f.class_name == "__ube.internal" && f.name == "statics")
+            {
                 self.output.push_str("  call void @__ube.internal_statics(i8* null)\n  call void @ube_exception_fail_unhandled()\n");
             }
             // Startup shares the IR builder's declaration zero-initialization path.
             if m_fn.is_static {
-                self.output.push_str(&format!("  call void @{}(i8* null)\n", target_symbol));
+                self.output
+                    .push_str(&format!("  call void @{}(i8* null)\n", target_symbol));
             } else {
                 self.output.push_str(&format!(
-                    "  %app = call {}* @__ube.internal_zero(i8* null)\n", class_type
+                    "  %app = call {}* @__ube.internal_zero(i8* null)\n",
+                    class_type
                 ));
                 self.output.push_str(&format!(
                     "  call void @{}({}* %app)\n",
                     target_symbol, class_type
                 ));
             }
-            self.output.push_str("  call void @ube_task_scope_leave()\n");
-            self.output.push_str("  call void @ube_exception_fail_unhandled()\n");
+            self.output
+                .push_str("  call void @ube_task_scope_leave()\n");
+            self.output
+                .push_str("  call void @ube_exception_fail_unhandled()\n");
             self.output.push_str("  call void @ube_runtime_cleanup()\n");
             self.output.push_str("  ret i32 0\n");
             self.output.push_str("}\n\n");
@@ -751,7 +903,7 @@ impl TextualLlvmEmitter {
         // Global string constants
         let constants = self.string_constants.clone();
         for (label, str_val) in &constants {
-            let bytes_len = str_val.as_bytes().len() + 1;
+            let bytes_len = str_val.len() + 1;
             let escaped = self.escape_llvm_string(str_val);
             self.output.push_str(&format!(
                 "@{} = private unnamed_addr constant [{} x i8] c\"{}\", align 1\n",
@@ -803,9 +955,44 @@ impl TextualLlvmEmitter {
             format!("{}, {}", receiver_str, other_params.join(", "))
         };
 
-        if func.blocks.is_empty() { return format!("declare {} @{}({})\n", ret_ty_str, fn_name, all_params); }
-        let linkage = if ["RestInPeaceError", "MockeryError", "AssertionError", "MoneyError", "CurrencyMismatchError", "SQLError", "SQLiteError", "GenericError", "OutOfBoundsError", "FileError", "FileNotFoundError", "PermissionError", "AlreadyExistsError", "InvalidPathError", "DiskFullError", "LocationPermissionError", "LocationUnavailableError", "JsonError", "JsonParseError", "MissingFieldError", "InvalidTypeError", "XmlError", "XmlParseError"].contains(&func.class_name.as_str()) { "linkonce_odr " } else { "" };
-        buf.push_str(&format!("define {}{} @{}({}) {{\n", linkage, ret_ty_str, fn_name, all_params));
+        if func.blocks.is_empty() {
+            return format!("declare {} @{}({})\n", ret_ty_str, fn_name, all_params);
+        }
+        let linkage = if [
+            "RestInPeaceError",
+            "MockeryError",
+            "AssertionError",
+            "MoneyError",
+            "CurrencyMismatchError",
+            "SQLError",
+            "SQLiteError",
+            "GenericError",
+            "OutOfBoundsError",
+            "FileError",
+            "FileNotFoundError",
+            "PermissionError",
+            "AlreadyExistsError",
+            "InvalidPathError",
+            "DiskFullError",
+            "LocationPermissionError",
+            "LocationUnavailableError",
+            "JsonError",
+            "JsonParseError",
+            "MissingFieldError",
+            "InvalidTypeError",
+            "XmlError",
+            "XmlParseError",
+        ]
+        .contains(&func.class_name.as_str())
+        {
+            "linkonce_odr "
+        } else {
+            ""
+        };
+        buf.push_str(&format!(
+            "define {}{} @{}({}) {{\n",
+            linkage, ret_ty_str, fn_name, all_params
+        ));
 
         for (index, block) in func.blocks.iter().enumerate() {
             buf.push_str(&format!("{}:\n", block.id));
@@ -818,58 +1005,142 @@ impl TextualLlvmEmitter {
                     }
                 }
                 buf.push_str("  call void @ube_gc_frame_enter()\n");
-                let trace_name = self.emit_operand(&IrOperand::ConstantString(format!("{}.{}", func.class_name, func.name)));
-                buf.push_str(&format!("  call void @ube_trace_enter(i8* {})\n", trace_name));
+                let trace_name = self.emit_operand(&IrOperand::ConstantString(format!(
+                    "{}.{}",
+                    func.class_name, func.name
+                )));
+                buf.push_str(&format!(
+                    "  call void @ube_trace_enter(i8* {})\n",
+                    trace_name
+                ));
                 for (register, ty) in std::iter::once(&func.receiver).chain(func.params.iter()) {
                     let pin = self.gc_pin(&format!("%{}", register.0), ty, register.0 * 2);
-                    if !pin.is_empty() { buf.push_str(&format!("  {}\n", pin)); }
+                    if !pin.is_empty() {
+                        buf.push_str(&format!("  {}\n", pin));
+                    }
                 }
             }
             for instruction in &block.instructions {
-                if matches!(instruction, IrInstruction::Alloca { .. }) { continue; }
+                if matches!(instruction, IrInstruction::Alloca { .. }) {
+                    continue;
+                }
                 let escaping = match instruction {
-                    IrInstruction::CallRuntime { symbol, .. } if symbol.starts_with("ube_sequence_") => Vec::new(),
+                    IrInstruction::CallRuntime { symbol, .. }
+                        if symbol.starts_with("ube_sequence_") =>
+                    {
+                        Vec::new()
+                    }
                     // SQL template calls borrow their GC-managed statement and snapshot
                     // bindings synchronously; they never retain a pointer outside the call.
-                    IrInstruction::CallRuntime { symbol, args, .. } if symbol.starts_with("ube_sql_") => args.iter().filter(|arg| arg.get_type() != (Type::Class { name: "SQLStatement".into() })).cloned().collect(),
-                    IrInstruction::CallRuntime { symbol, args, .. } if !matches!(symbol.as_str(), "ube_object_register" | "ube_object_is" | "ube_object_satisfies" | "ube_object_method") && !symbol.starts_with("ube_gc_") => args.clone(),
-                    IrInstruction::SpawnAsyncCall { receiver, args, .. } => std::iter::once(receiver.clone()).chain(args.iter().cloned()).collect(),
+                    IrInstruction::CallRuntime { symbol, args, .. }
+                        if symbol.starts_with("ube_sql_") =>
+                    {
+                        args.iter()
+                            .filter(|arg| {
+                                arg.get_type()
+                                    != (Type::Class {
+                                        name: "SQLStatement".into(),
+                                    })
+                            })
+                            .cloned()
+                            .collect()
+                    }
+                    IrInstruction::CallRuntime { symbol, args, .. }
+                        if !matches!(
+                            symbol.as_str(),
+                            "ube_object_register"
+                                | "ube_object_is"
+                                | "ube_object_satisfies"
+                                | "ube_object_method"
+                        ) && !symbol.starts_with("ube_gc_") =>
+                    {
+                        args.clone()
+                    }
+                    IrInstruction::SpawnAsyncCall { receiver, args, .. } => {
+                        std::iter::once(receiver.clone())
+                            .chain(args.iter().cloned())
+                            .collect()
+                    }
                     IrInstruction::SpawnAsyncExpression { captures, .. } => captures.clone(),
                     IrInstruction::ServerRoute { context, .. } => vec![context.clone()],
                     _ => Vec::new(),
                 };
                 for value in escaping {
                     let escape = self.gc_escape(&value);
-                    if !escape.is_empty() { buf.push_str(&format!("  {}\n", escape)); }
+                    if !escape.is_empty() {
+                        buf.push_str(&format!("  {}\n", escape));
+                    }
                 }
                 if let IrInstruction::Return { val } = instruction {
                     buf.push_str("  call void @ube_trace_leave()\n");
-                    let returned = val.as_ref().filter(|value| self.type_to_llvm(&value.get_type()).ends_with('*'));
-                    let pointer = if let Some(value) = returned { { let operand = self.emit_operand(value); self.gc_pointer(&operand, &value.get_type()) } } else { (Vec::new(), "null".into()) };
-                    for cast in pointer.0 { buf.push_str(&format!("  {}\n", cast)); }
-                    buf.push_str(&format!("  call void @ube_gc_frame_leave(i8* {})\n", pointer.1));
+                    let returned = val
+                        .as_ref()
+                        .filter(|value| self.type_to_llvm(&value.get_type()).ends_with('*'));
+                    let pointer = if let Some(value) = returned {
+                        {
+                            let operand = self.emit_operand(value);
+                            self.gc_pointer(&operand, &value.get_type())
+                        }
+                    } else {
+                        (Vec::new(), "null".into())
+                    };
+                    for cast in pointer.0 {
+                        buf.push_str(&format!("  {}\n", cast));
+                    }
+                    buf.push_str(&format!(
+                        "  call void @ube_gc_frame_leave(i8* {})\n",
+                        pointer.1
+                    ));
                 }
                 buf.push_str(&format!("  {}\n", self.emit_instruction(instruction)));
                 let result = match instruction {
-                    IrInstruction::LoadStatic { dest, ty, .. } | IrInstruction::Cast { dest, ty, .. } | IrInstruction::Load { dest, ty, .. } => Some((*dest, ty.clone())),
-                    IrInstruction::GetField { dest, field_ty, .. } => Some((*dest, field_ty.clone())),
-                    IrInstruction::CallMethod { dest: Some(dest), ret_ty, .. } | IrInstruction::CallRuntime { dest: Some(dest), ret_ty, .. } | IrInstruction::CallTrait { dest: Some(dest), ret_ty, .. } => Some((*dest, ret_ty.clone())),
+                    IrInstruction::LoadStatic { dest, ty, .. }
+                    | IrInstruction::Cast { dest, ty, .. }
+                    | IrInstruction::Load { dest, ty, .. } => Some((*dest, ty.clone())),
+                    IrInstruction::GetField { dest, field_ty, .. } => {
+                        Some((*dest, field_ty.clone()))
+                    }
+                    IrInstruction::CallMethod {
+                        dest: Some(dest),
+                        ret_ty,
+                        ..
+                    }
+                    | IrInstruction::CallRuntime {
+                        dest: Some(dest),
+                        ret_ty,
+                        ..
+                    }
+                    | IrInstruction::CallTrait {
+                        dest: Some(dest),
+                        ret_ty,
+                        ..
+                    } => Some((*dest, ret_ty.clone())),
                     IrInstruction::InstantiateClass { dest, .. } => Some((*dest, Type::Bytes)),
-                    IrInstruction::AwaitTask { dest, result_ty, .. } => Some((*dest, result_ty.clone())),
+                    IrInstruction::AwaitTask {
+                        dest, result_ty, ..
+                    } => Some((*dest, result_ty.clone())),
                     _ => None,
                 };
                 if let Some((register, ty)) = result {
                     let pin = self.gc_pin(&format!("%{}", register.0), &ty, register.0 * 2);
-                    if !pin.is_empty() { buf.push_str(&format!("  {}\n", pin)); }
+                    if !pin.is_empty() {
+                        buf.push_str(&format!("  {}\n", pin));
+                    }
                     if matches!(instruction, IrInstruction::InstantiateClass { .. }) {
                         buf.push_str(&format!("  %gc_initial_drop_{} = call i1 @ube_gc_root_remove(i64 %gc_handle_{})\n", register.0, register.0));
                     }
                 }
                 if let IrInstruction::Store { val, ptr } = instruction {
-                    let ty = self.slots.get(ptr).cloned().unwrap_or_else(|| val.get_type());
+                    let ty = self
+                        .slots
+                        .get(ptr)
+                        .cloned()
+                        .unwrap_or_else(|| val.get_type());
                     if self.type_to_llvm(&ty).ends_with('*') {
                         let (casts, value) = self.coerce(val, &ty);
-                        for cast in casts { buf.push_str(&format!("  {}\n", cast)); }
+                        for cast in casts {
+                            buf.push_str(&format!("  {}\n", cast));
+                        }
                         let pin = self.gc_pin(&value, &ty, ptr.0 * 2 + 1);
                         buf.push_str(&format!("  {}\n", pin));
                     }
@@ -885,8 +1156,16 @@ impl TextualLlvmEmitter {
         match instr {
             IrInstruction::LoadStatic { dest, key, ty } => {
                 let key = self.emit_operand(&IrOperand::ConstantString(key.clone()));
-                let mut lines = vec![format!("%static_raw_{} = call {{ i64, i64 }} @ube_static_load(i8* {}, i64 {})", dest.0, key, dest.0 * 2)];
-                lines.extend(self.decode_value(ty, &format!("%static_raw_{}", dest.0), &dest.0.to_string()).0);
+                let mut lines = vec![format!(
+                    "%static_raw_{} = call {{ i64, i64 }} @ube_static_load(i8* {}, i64 {})",
+                    dest.0,
+                    key,
+                    dest.0 * 2
+                )];
+                lines.extend(
+                    self.decode_value(ty, &format!("%static_raw_{}", dest.0), &dest.0.to_string())
+                        .0,
+                );
                 lines.join("\n  ")
             }
             IrInstruction::StoreStatic { key, value, ty } => {
@@ -898,19 +1177,45 @@ impl TextualLlvmEmitter {
                 self.string_counter += 1;
                 let encoded = self.encode_value(ty, &value, &format!("static_store_{id}"));
                 lines.extend(encoded.0);
-                lines.push(format!("call void @ube_static_store(i8* {}, i64 {}, i64 {}, i1 {})", key, encoded.1, encoded.2, self.type_to_llvm(ty).ends_with('*')));
+                lines.push(format!(
+                    "call void @ube_static_store(i8* {}, i64 {}, i64 {}, i1 {})",
+                    key,
+                    encoded.1,
+                    encoded.2,
+                    self.type_to_llvm(ty).ends_with('*')
+                ));
                 lines.join("\n  ")
             }
             IrInstruction::JsonEncode { dest, value } => self.emit_json_encode(*dest, value),
-            IrInstruction::XmlEncode { dest,value,options } => self.emit_xml_encode(*dest,value,options),
+            IrInstruction::XmlEncode {
+                dest,
+                value,
+                options,
+            } => self.emit_xml_encode(*dest, value, options),
             IrInstruction::Cast { dest, value, ty } => {
                 let (mut instructions, value) = self.coerce(value, ty);
                 if let Some(inner) = ty.nullable_scalar_inner() {
                     let llvm = self.type_to_llvm(ty);
-                    instructions.push(format!("%cast_payload_{} = extractvalue {} {}, 1", dest.0, llvm, value));
-                    instructions.push(format!("%{} = insertvalue {} {}, {} %cast_payload_{}, 1", dest.0, llvm, value, self.type_to_llvm(inner), dest.0));
+                    instructions.push(format!(
+                        "%cast_payload_{} = extractvalue {} {}, 1",
+                        dest.0, llvm, value
+                    ));
+                    instructions.push(format!(
+                        "%{} = insertvalue {} {}, {} %cast_payload_{}, 1",
+                        dest.0,
+                        llvm,
+                        value,
+                        self.type_to_llvm(inner),
+                        dest.0
+                    ));
                 } else {
-                    instructions.push(format!("%{} = bitcast {} {} to {}", dest.0, self.type_to_llvm(ty), value, self.type_to_llvm(ty)));
+                    instructions.push(format!(
+                        "%{} = bitcast {} {} to {}",
+                        dest.0,
+                        self.type_to_llvm(ty),
+                        value,
+                        self.type_to_llvm(ty)
+                    ));
                 }
                 instructions.join("\n  ")
             }
@@ -930,10 +1235,17 @@ impl TextualLlvmEmitter {
                 )
             }
             IrInstruction::Store { val, ptr } => {
-                let ty = self.slots.get(ptr).cloned().unwrap_or_else(|| val.get_type());
+                let ty = self
+                    .slots
+                    .get(ptr)
+                    .cloned()
+                    .unwrap_or_else(|| val.get_type());
                 let ty_str = self.type_to_llvm(&ty);
                 let (mut instructions, value) = self.coerce(val, &ty);
-                instructions.push(format!("store {} {}, {}* %slot_{}, align 1", ty_str, value, ty_str, ptr.0));
+                instructions.push(format!(
+                    "store {} {}, {}* %slot_{}, align 1",
+                    ty_str, value, ty_str, ptr.0
+                ));
                 instructions.join("\n  ")
             }
             IrInstruction::GetField {
@@ -948,22 +1260,56 @@ impl TextualLlvmEmitter {
                 let gep_reg = format!("gep_{}_{}", ptr.0, self.string_counter);
                 self.string_counter += 1;
                 if field_ty_str.ends_with('*') {
-                    let mut instructions = vec![format!("%{} = getelementptr inbounds {}, {}* %{}, i32 0, i32 {}", gep_reg, class_type, class_type, ptr.0, field_index)];
-                    let (casts, object) = self.gc_pointer(&format!("%{}", ptr.0), &Type::Class { name: class_name.clone() });
+                    let mut instructions = vec![format!(
+                        "%{} = getelementptr inbounds {}, {}* %{}, i32 0, i32 {}",
+                        gep_reg, class_type, class_type, ptr.0, field_index
+                    )];
+                    let (casts, object) = self.gc_pointer(
+                        &format!("%{}", ptr.0),
+                        &Type::Class {
+                            name: class_name.clone(),
+                        },
+                    );
                     instructions.extend(casts);
-                    let number = self.string_counter; self.string_counter += 1;
-                    instructions.push(format!("%gc_load_offset_{} = ptrtoint {}* %{} to i64", number, field_ty_str, gep_reg));
-                    instructions.push(format!("%gc_load_base_{} = ptrtoint i8* {} to i64", number, object));
-                    instructions.push(format!("%gc_load_index_{} = sub i64 %gc_load_offset_{}, %gc_load_base_{}", number, number, number));
+                    let number = self.string_counter;
+                    self.string_counter += 1;
+                    instructions.push(format!(
+                        "%gc_load_offset_{} = ptrtoint {}* %{} to i64",
+                        number, field_ty_str, gep_reg
+                    ));
+                    instructions.push(format!(
+                        "%gc_load_base_{} = ptrtoint i8* {} to i64",
+                        number, object
+                    ));
+                    instructions.push(format!(
+                        "%gc_load_index_{} = sub i64 %gc_load_offset_{}, %gc_load_base_{}",
+                        number, number, number
+                    ));
                     instructions.push(format!("%gc_loaded_{} = call i8* @ube_gc_load_reference(i8* {}, i64 %gc_load_index_{}, i64 {})", number, object, number, dest.0 * 2));
-                    instructions.push(format!("%{} = bitcast i8* %gc_loaded_{} to {}", dest.0, number, field_ty_str));
+                    instructions.push(format!(
+                        "%{} = bitcast i8* %gc_loaded_{} to {}",
+                        dest.0, number, field_ty_str
+                    ));
                     instructions.join("\n  ")
                 } else {
-                    let mut instructions = vec![format!("%{} = getelementptr inbounds {}, {}* %{}, i32 0, i32 {}", gep_reg, class_type, class_type, ptr.0, field_index)];
+                    let mut instructions = vec![format!(
+                        "%{} = getelementptr inbounds {}, {}* %{}, i32 0, i32 {}",
+                        gep_reg, class_type, class_type, ptr.0, field_index
+                    )];
                     let (setup, payload, presence, bytes) = self.scalar_field(&gep_reg, field_ty);
                     instructions.extend(setup);
-                    instructions.push(format!("%shared_{} = call {{ i64, i64 }} @ube_shared_load(i8* {}, i8* {}, i64 {})", gep_reg, payload, presence, bytes));
-                    instructions.extend(self.decode_value(field_ty, &format!("%shared_{}", gep_reg), &dest.0.to_string()).0);
+                    instructions.push(format!(
+                        "%shared_{} = call {{ i64, i64 }} @ube_shared_load(i8* {}, i8* {}, i64 {})",
+                        gep_reg, payload, presence, bytes
+                    ));
+                    instructions.extend(
+                        self.decode_value(
+                            field_ty,
+                            &format!("%shared_{}", gep_reg),
+                            &dest.0.to_string(),
+                        )
+                        .0,
+                    );
                     instructions.join("\n  ")
                 }
             }
@@ -974,29 +1320,59 @@ impl TextualLlvmEmitter {
                 val,
             } => {
                 let class_type = format!("%{}", class_name);
-                let val_ty = self.class_map.get(class_name).and_then(|class| class.fields.get(*field_index)).map(|field| field.1.clone()).unwrap_or_else(|| val.get_type());
+                let val_ty = self
+                    .class_map
+                    .get(class_name)
+                    .and_then(|class| class.fields.get(*field_index))
+                    .map(|field| field.1.clone())
+                    .unwrap_or_else(|| val.get_type());
                 let val_ty_str = self.type_to_llvm(&val_ty);
                 let (casts, val_str) = self.coerce(val, &val_ty);
                 let gep_reg = format!("gep_store_{}_{}", ptr.0, self.string_counter);
                 self.string_counter += 1;
                 let mut instructions = casts;
-                instructions.push(format!("%{} = getelementptr inbounds {}, {}* %{}, i32 0, i32 {}", gep_reg, class_type, class_type, ptr.0, field_index));
+                instructions.push(format!(
+                    "%{} = getelementptr inbounds {}, {}* %{}, i32 0, i32 {}",
+                    gep_reg, class_type, class_type, ptr.0, field_index
+                ));
                 if val_ty_str.ends_with('*') {
-                    let (casts, object) = self.gc_pointer(&format!("%{}", ptr.0), &Type::Class { name: class_name.clone() });
+                    let (casts, object) = self.gc_pointer(
+                        &format!("%{}", ptr.0),
+                        &Type::Class {
+                            name: class_name.clone(),
+                        },
+                    );
                     instructions.extend(casts);
                     let (casts, value) = self.gc_pointer(&val_str, &val_ty);
                     instructions.extend(casts);
-                    let number = self.string_counter; self.string_counter += 1;
-                    instructions.push(format!("%gc_offset_{} = ptrtoint {}* %{} to i64", number, val_ty_str, gep_reg));
-                    instructions.push(format!("%gc_base_{} = ptrtoint i8* {} to i64", number, object));
-                    instructions.push(format!("%gc_index_{} = sub i64 %gc_offset_{}, %gc_base_{}", number, number, number));
-                    instructions.push(format!("call void @ube_gc_store_reference(i8* {}, i64 %gc_index_{}, i8* {})", object, number, value));
+                    let number = self.string_counter;
+                    self.string_counter += 1;
+                    instructions.push(format!(
+                        "%gc_offset_{} = ptrtoint {}* %{} to i64",
+                        number, val_ty_str, gep_reg
+                    ));
+                    instructions.push(format!(
+                        "%gc_base_{} = ptrtoint i8* {} to i64",
+                        number, object
+                    ));
+                    instructions.push(format!(
+                        "%gc_index_{} = sub i64 %gc_offset_{}, %gc_base_{}",
+                        number, number, number
+                    ));
+                    instructions.push(format!(
+                        "call void @ube_gc_store_reference(i8* {}, i64 %gc_index_{}, i8* {})",
+                        object, number, value
+                    ));
                 } else {
                     let (setup, payload, presence, bytes) = self.scalar_field(&gep_reg, &val_ty);
                     instructions.extend(setup);
-                    let encoded = self.encode_value(&val_ty, &val_str, &format!("shared_{}", gep_reg));
+                    let encoded =
+                        self.encode_value(&val_ty, &val_str, &format!("shared_{}", gep_reg));
                     instructions.extend(encoded.0);
-                    instructions.push(format!("call void @ube_shared_store(i8* {}, i8* {}, i64 {}, i64 {}, i64 {})", payload, presence, bytes, encoded.1, encoded.2));
+                    instructions.push(format!(
+                        "call void @ube_shared_store(i8* {}, i8* {}, i64 {}, i64 {}, i64 {})",
+                        payload, presence, bytes, encoded.1, encoded.2
+                    ));
                 }
                 instructions.join("\n  ")
             }
@@ -1008,9 +1384,13 @@ impl TextualLlvmEmitter {
                 operand_ty,
                 result_ty: _,
             } => {
-                let comparison_ty = if left.get_type().nullable_scalar_inner().is_some() { left.get_type() }
-                    else if right.get_type().nullable_scalar_inner().is_some() { right.get_type() }
-                    else { operand_ty.clone() };
+                let comparison_ty = if left.get_type().nullable_scalar_inner().is_some() {
+                    left.get_type()
+                } else if right.get_type().nullable_scalar_inner().is_some() {
+                    right.get_type()
+                } else {
+                    operand_ty.clone()
+                };
                 let operand_ty = &comparison_ty;
                 if let Some(inner) = operand_ty.nullable_scalar_inner() {
                     if matches!(op, BinaryOp::Equal | BinaryOp::NotEqual) {
@@ -1020,17 +1400,50 @@ impl TextualLlvmEmitter {
                         let name = format!("option_cmp_{}", self.string_counter);
                         self.string_counter += 1;
                         let llvm = self.type_to_llvm(operand_ty);
-                        instructions.push(format!("%{}_lp = extractvalue {} {}, 0", name, llvm, lhs));
-                        instructions.push(format!("%{}_rp = extractvalue {} {}, 0", name, llvm, rhs));
-                        instructions.push(format!("%{}_lv = extractvalue {} {}, 1", name, llvm, lhs));
-                        instructions.push(format!("%{}_rv = extractvalue {} {}, 1", name, llvm, rhs));
-                        instructions.push(format!("%{}_same_tag = icmp eq i1 %{}_lp, %{}_rp", name, name, name));
-                        let comparison = if *inner == Type::Decimal { "fcmp oeq" } else { "icmp eq" };
-                        instructions.push(format!("%{}_same_value = {} {} %{}_lv, %{}_rv", name, comparison, self.type_to_llvm(inner), name, name));
+                        instructions
+                            .push(format!("%{}_lp = extractvalue {} {}, 0", name, llvm, lhs));
+                        instructions
+                            .push(format!("%{}_rp = extractvalue {} {}, 0", name, llvm, rhs));
+                        instructions
+                            .push(format!("%{}_lv = extractvalue {} {}, 1", name, llvm, lhs));
+                        instructions
+                            .push(format!("%{}_rv = extractvalue {} {}, 1", name, llvm, rhs));
+                        instructions.push(format!(
+                            "%{}_same_tag = icmp eq i1 %{}_lp, %{}_rp",
+                            name, name, name
+                        ));
+                        let comparison = if *inner == Type::Decimal {
+                            "fcmp oeq"
+                        } else {
+                            "icmp eq"
+                        };
+                        instructions.push(format!(
+                            "%{}_same_value = {} {} %{}_lv, %{}_rv",
+                            name,
+                            comparison,
+                            self.type_to_llvm(inner),
+                            name,
+                            name
+                        ));
                         instructions.push(format!("%{}_absent = xor i1 %{}_lp, true", name, name));
-                        instructions.push(format!("%{}_value_ok = or i1 %{}_absent, %{}_same_value", name, name, name));
-                        instructions.push(format!("%{}_eq = and i1 %{}_same_tag, %{}_value_ok", name, name, name));
-                        instructions.push(format!("%{} = xor i1 %{}_eq, {}", dest.0, name, if *op == BinaryOp::NotEqual { "true" } else { "false" }));
+                        instructions.push(format!(
+                            "%{}_value_ok = or i1 %{}_absent, %{}_same_value",
+                            name, name, name
+                        ));
+                        instructions.push(format!(
+                            "%{}_eq = and i1 %{}_same_tag, %{}_value_ok",
+                            name, name, name
+                        ));
+                        instructions.push(format!(
+                            "%{} = xor i1 %{}_eq, {}",
+                            dest.0,
+                            name,
+                            if *op == BinaryOp::NotEqual {
+                                "true"
+                            } else {
+                                "false"
+                            }
+                        ));
                         return instructions.join("\n  ");
                     }
                 }
@@ -1038,10 +1451,24 @@ impl TextualLlvmEmitter {
                 let l_str = self.emit_operand(left);
                 let r_str = self.emit_operand(right);
                 if matches!(op, BinaryOp::Equal | BinaryOp::NotEqual)
-                    && (operand_ty == &Type::String || matches!(operand_ty, Type::Nullable(inner) if inner.as_ref() == &Type::String)) {
+                    && (operand_ty == &Type::String
+                        || matches!(operand_ty, Type::Nullable(inner) if inner.as_ref() == &Type::String))
+                {
                     let equal = format!("string_equal_{}", self.string_counter);
                     self.string_counter += 1;
-                    return format!("%{} = call i1 @ube_string_equal(i8* {}, i8* {})\n  %{} = xor i1 %{}, {}", equal, l_str, r_str, dest.0, equal, if *op == BinaryOp::NotEqual { "true" } else { "false" });
+                    return format!(
+                        "%{} = call i1 @ube_string_equal(i8* {}, i8* {})\n  %{} = xor i1 %{}, {}",
+                        equal,
+                        l_str,
+                        r_str,
+                        dest.0,
+                        equal,
+                        if *op == BinaryOp::NotEqual {
+                            "true"
+                        } else {
+                            "false"
+                        }
+                    );
                 }
                 match op {
                     BinaryOp::NullCoalescing => {
@@ -1159,10 +1586,26 @@ impl TextualLlvmEmitter {
                     "%{} = ptrtoint {}* %{} to i64",
                     sz_val, class_type, sz_ptr
                 ));
-                let edge_count = self.class_map.get(class_name).map(|class| class.fields.iter().filter(|(_, ty)| self.type_to_llvm(ty).ends_with('*')).count()).unwrap_or(0);
+                let edge_count = self
+                    .class_map
+                    .get(class_name)
+                    .map(|class| {
+                        class
+                            .fields
+                            .iter()
+                            .filter(|(_, ty)| self.type_to_llvm(ty).ends_with('*'))
+                            .count()
+                    })
+                    .unwrap_or(0);
                 instrs.push(format!("%gc_allocation_{} = call {{ i8*, i64 }} @ube_gc_allocate(i64 %{}, i64 8, i64* getelementptr inbounds ([{} x i64], [{} x i64]* @ube_gc_layout_{}, i32 0, i32 0), i64 {})", dest.0, sz_val, edge_count, edge_count, class_name, edge_count));
-                instrs.push(format!("%{} = extractvalue {{ i8*, i64 }} %gc_allocation_{}, 0", dest.0, dest.0));
-                instrs.push(format!("%gc_handle_{} = extractvalue {{ i8*, i64 }} %gc_allocation_{}, 1", dest.0, dest.0));
+                instrs.push(format!(
+                    "%{} = extractvalue {{ i8*, i64 }} %gc_allocation_{}, 0",
+                    dest.0, dest.0
+                ));
+                instrs.push(format!(
+                    "%gc_handle_{} = extractvalue {{ i8*, i64 }} %gc_allocation_{}, 1",
+                    dest.0, dest.0
+                ));
                 instrs.push(format!(
                     "%{} = bitcast i8* %{} to {}*",
                     bitcast_reg, dest.0, class_type
@@ -1192,27 +1635,74 @@ impl TextualLlvmEmitter {
                     if field_ty_str.ends_with('*') {
                         let (casts, pointer) = self.gc_pointer(&val_str, &field_ty);
                         instrs.extend(casts);
-                        instrs.push(format!("%gc_field_offset_{}_{} = ptrtoint {}* %{} to i64", dest.0, i, field_ty_str, gep_reg));
-                        instrs.push(format!("%gc_field_base_{}_{} = ptrtoint i8* %{} to i64", dest.0, i, dest.0));
+                        instrs.push(format!(
+                            "%gc_field_offset_{}_{} = ptrtoint {}* %{} to i64",
+                            dest.0, i, field_ty_str, gep_reg
+                        ));
+                        instrs.push(format!(
+                            "%gc_field_base_{}_{} = ptrtoint i8* %{} to i64",
+                            dest.0, i, dest.0
+                        ));
                         instrs.push(format!("%gc_field_index_{}_{} = sub i64 %gc_field_offset_{}_{}, %gc_field_base_{}_{}", dest.0, i, dest.0, i, dest.0, i));
                         instrs.push(format!("call void @ube_gc_store_reference(i8* %{}, i64 %gc_field_index_{}_{}, i8* {})", dest.0, dest.0, i, pointer));
-                    } else { instrs.push(format!("store {} {}, {}* %{}, align 1", field_ty_str, val_str, field_ty_str, gep_reg)); }
+                    } else {
+                        instrs.push(format!(
+                            "store {} {}, {}* %{}, align 1",
+                            field_ty_str, val_str, field_ty_str, gep_reg
+                        ));
+                    }
                 }
                 let type_name = self.emit_operand(&IrOperand::ConstantString(class_name.clone()));
-                instrs.push(format!("call void @ube_object_register(i8* %{}, i8* {})", dest.0, type_name));
+                instrs.push(format!(
+                    "call void @ube_object_register(i8* %{}, i8* {})",
+                    dest.0, type_name
+                ));
                 instrs.join("\n  ")
             }
-            IrInstruction::CallTrait { dest, signature, receiver, args, ret_ty } => {
+            IrInstruction::CallTrait {
+                dest,
+                signature,
+                receiver,
+                args,
+                ret_ty,
+            } => {
                 let index = self.string_counter;
                 self.string_counter += 1;
                 let key = self.emit_operand(&IrOperand::ConstantString(signature.clone()));
                 let object = self.emit_operand(receiver);
-                let mut instructions = vec![format!("%trait_method_{} = call i8* @ube_object_method(i8* {}, i8* {})", index, object, key)];
-                let params = std::iter::once("i8*".to_string()).chain(args.iter().map(|a| self.type_to_llvm(&a.get_type()))).collect::<Vec<_>>().join(", ");
-                instructions.push(format!("%trait_fn_{} = bitcast i8* %trait_method_{} to {} ({})*", index, index, self.type_to_llvm(ret_ty), params));
-                let values = std::iter::once(format!("i8* {}", object)).chain(args.iter().map(|a| format!("{} {}", self.type_to_llvm(&a.get_type()), self.emit_operand(a)))).collect::<Vec<_>>().join(", ");
+                let mut instructions = vec![format!(
+                    "%trait_method_{} = call i8* @ube_object_method(i8* {}, i8* {})",
+                    index, object, key
+                )];
+                let params = std::iter::once("i8*".to_string())
+                    .chain(args.iter().map(|a| self.type_to_llvm(&a.get_type())))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                instructions.push(format!(
+                    "%trait_fn_{} = bitcast i8* %trait_method_{} to {} ({})*",
+                    index,
+                    index,
+                    self.type_to_llvm(ret_ty),
+                    params
+                ));
+                let values = std::iter::once(format!("i8* {}", object))
+                    .chain(args.iter().map(|a| {
+                        format!(
+                            "{} {}",
+                            self.type_to_llvm(&a.get_type()),
+                            self.emit_operand(a)
+                        )
+                    }))
+                    .collect::<Vec<_>>()
+                    .join(", ");
                 let prefix = dest.map_or(String::new(), |r| format!("%{} = ", r.0));
-                instructions.push(format!("{}call {} %trait_fn_{}({})", prefix, self.type_to_llvm(ret_ty), index, values));
+                instructions.push(format!(
+                    "{}call {} %trait_fn_{}({})",
+                    prefix,
+                    self.type_to_llvm(ret_ty),
+                    index,
+                    values
+                ));
                 instructions.join("\n  ")
             }
             IrInstruction::CallMethod {
@@ -1228,7 +1718,11 @@ impl TextualLlvmEmitter {
                 let rx_str = self.emit_operand(receiver);
                 let rx_ty_str = self.type_to_llvm(&receiver.get_type());
 
-                let params = self.signatures.get(&(class_name.clone(), method_name.clone())).cloned().unwrap_or_default();
+                let params = self
+                    .signatures
+                    .get(&(class_name.clone(), method_name.clone()))
+                    .cloned()
+                    .unwrap_or_default();
                 let mut instructions = Vec::new();
                 let mut formatted_args = Vec::new();
                 for (i, arg) in args.iter().enumerate() {
@@ -1237,11 +1731,21 @@ impl TextualLlvmEmitter {
                     instructions.extend(casts);
                     formatted_args.push(format!("{} {}", self.type_to_llvm(&ty), value));
                 }
-                let all_args = if formatted_args.is_empty() { format!("{} {}", rx_ty_str, rx_str) }
-                    else { format!("{} {}, {}", rx_ty_str, rx_str, formatted_args.join(", ")) };
-                let call = if ret_ty == &Type::Void { format!("call void @{}({})", fn_symbol, all_args) }
-                    else if let Some(r) = dest { format!("%{} = call {} @{}({})", r.0, ret_ty_str, fn_symbol, all_args) }
-                    else { format!("call {} @{}({})", ret_ty_str, fn_symbol, all_args) };
+                let all_args = if formatted_args.is_empty() {
+                    format!("{} {}", rx_ty_str, rx_str)
+                } else {
+                    format!("{} {}, {}", rx_ty_str, rx_str, formatted_args.join(", "))
+                };
+                let call = if ret_ty == &Type::Void {
+                    format!("call void @{}({})", fn_symbol, all_args)
+                } else if let Some(r) = dest {
+                    format!(
+                        "%{} = call {} @{}({})",
+                        r.0, ret_ty_str, fn_symbol, all_args
+                    )
+                } else {
+                    format!("call {} @{}({})", ret_ty_str, fn_symbol, all_args)
+                };
                 instructions.push(call);
                 instructions.join("\n  ")
             }
@@ -1252,21 +1756,33 @@ impl TextualLlvmEmitter {
                 ret_ty,
             } => {
                 let ret_ty_str = self.type_to_llvm(ret_ty);
-                let emitted_symbol = if symbol == "ube_channel_send_async" { "ube_channel_send_value_async" } else { symbol.as_str() };
+                let emitted_symbol = if symbol == "ube_channel_send_async" {
+                    "ube_channel_send_value_async"
+                } else {
+                    symbol.as_str()
+                };
                 let mut instrs = Vec::new();
                 let mut formatted_args = Vec::new();
                 if symbol == "ube_format_value" {
                     let value = &args[0];
                     let ty = value.get_type();
                     let inner = ty.nullable_scalar_inner().unwrap_or(&ty);
-                    let tag = match inner { Type::Int | Type::Long | Type::Byte => 0, Type::Decimal => 1, Type::Bool => 2, _ => 3 };
+                    let tag = match inner {
+                        Type::Int | Type::Long | Type::Byte => 0,
+                        Type::Decimal => 1,
+                        Type::Bool => 2,
+                        _ => 3,
+                    };
                     let name = format!("format_value_{}", self.string_counter);
                     self.string_counter += 1;
                     let operand = self.emit_operand(value);
                     let encoded = self.encode_value(&ty, &operand, &name);
                     instrs.extend(encoded.0);
                     if let Some(dest) = dest {
-                        instrs.push(format!("%{} = call i8* @ube_format_value(i32 {}, i64 {}, i64 {})", dest.0, tag, encoded.1, encoded.2));
+                        instrs.push(format!(
+                            "%{} = call i8* @ube_format_value(i32 {}, i64 {}, i64 {})",
+                            dest.0, tag, encoded.1, encoded.2
+                        ));
                     }
                     return instrs.join("\n  ");
                 }
@@ -1278,12 +1794,37 @@ impl TextualLlvmEmitter {
                             let operand = self.emit_operand(value);
                             let name = format!("output_option_{}", self.string_counter);
                             self.string_counter += 1;
-                            let null_text = self.emit_operand(&IrOperand::ConstantString("null".into()));
+                            let null_text =
+                                self.emit_operand(&IrOperand::ConstantString("null".into()));
                             let (output_symbol, output_ty, output_value, conversion) = match inner {
-                                Type::Int | Type::Byte => ("ube_output_i64", "i64", format!("%{name}_wide"), format!("%{name}_wide = {} {} %{name}_value to i64\n  ", if *inner == Type::Int { "sext" } else { "zext" }, self.type_to_llvm(inner))),
-                                Type::Long => ("ube_output_i64", "i64", format!("%{name}_value"), String::new()),
-                                Type::Bool => ("ube_output_bool", "i1", format!("%{name}_value"), String::new()),
-                                _ => ("ube_output_f64", "double", format!("%{name}_value"), String::new()),
+                                Type::Int | Type::Byte => (
+                                    "ube_output_i64",
+                                    "i64",
+                                    format!("%{name}_wide"),
+                                    format!(
+                                        "%{name}_wide = {} {} %{name}_value to i64\n  ",
+                                        if *inner == Type::Int { "sext" } else { "zext" },
+                                        self.type_to_llvm(inner)
+                                    ),
+                                ),
+                                Type::Long => (
+                                    "ube_output_i64",
+                                    "i64",
+                                    format!("%{name}_value"),
+                                    String::new(),
+                                ),
+                                Type::Bool => (
+                                    "ube_output_bool",
+                                    "i1",
+                                    format!("%{name}_value"),
+                                    String::new(),
+                                ),
+                                _ => (
+                                    "ube_output_f64",
+                                    "double",
+                                    format!("%{name}_value"),
+                                    String::new(),
+                                ),
                             };
                             return format!("%{name}_present = extractvalue {llvm} {operand}, 0\n  br i1 %{name}_present, label %{name}_some, label %{name}_null\n{name}_some:\n  %{name}_value = extractvalue {llvm} {operand}, 1\n  {conversion}call void @{output_symbol}(i32 {mode}, {output_ty} {output_value})\n  br label %{name}_end\n{name}_null:\n  call void @ube_output_str(i32 {mode}, i8* {null_text})\n  br label %{name}_end\n{name}_end:");
                         }
@@ -1314,14 +1855,24 @@ impl TextualLlvmEmitter {
                     for value in &args[1..] {
                         let ty = value.get_type();
                         let source = self.emit_operand(value);
-                        let (encoded, payload, meta) = self.encode_value(&ty, &source, &format!("map_value_{}", self.string_counter));
+                        let (encoded, payload, meta) = self.encode_value(
+                            &ty,
+                            &source,
+                            &format!("map_value_{}", self.string_counter),
+                        );
                         self.string_counter += 1;
                         lines.extend(encoded);
                         let (kind, name) = self.json_kind(&ty);
                         let name = self.emit_operand(&IrOperand::ConstantString(name));
-                        encoded_args.push(format!("i64 {}, i64 {}, i64 {}, i8* {}", payload, meta, kind, name));
+                        encoded_args.push(format!(
+                            "i64 {}, i64 {}, i64 {}, i8* {}",
+                            payload, meta, kind, name
+                        ));
                     }
-                    lines.push(format!("call void @ube_map_put_typed({})", encoded_args.join(", ")));
+                    lines.push(format!(
+                        "call void @ube_map_put_typed({})",
+                        encoded_args.join(", ")
+                    ));
                     return lines.join("\n  ");
                 }
                 if symbol.starts_with("ube_sequence_") {
@@ -1332,11 +1883,18 @@ impl TextualLlvmEmitter {
                     let value = &args[1];
                     let ty = value.get_type();
                     let source = self.emit_operand(value);
-                    let (mut lines, payload, meta) = self.encode_value(&ty, &source, &format!("list_value_{}", self.string_counter));
+                    let (mut lines, payload, meta) = self.encode_value(
+                        &ty,
+                        &source,
+                        &format!("list_value_{}", self.string_counter),
+                    );
                     self.string_counter += 1;
                     let (kind, name) = self.json_kind(&ty);
                     let name = self.emit_operand(&IrOperand::ConstantString(name));
-                    lines.push(format!("call void @ube_list_add_typed(i8* {}, i64 {}, i64 {}, i64 {}, i8* {})", list, payload, meta, kind, name));
+                    lines.push(format!(
+                        "call void @ube_list_add_typed(i8* {}, i64 {}, i64 {}, i64 {}, i8* {})",
+                        list, payload, meta, kind, name
+                    ));
                     return lines.join("\n  ");
                 }
                 if symbol == "ube_task_completed_value" {
@@ -1361,7 +1919,11 @@ impl TextualLlvmEmitter {
                     let arg_ty = a.get_type();
                     if symbol == "ube_channel_send_async" && index == 1 {
                         let value = self.emit_operand(a);
-                        let encoded = self.encode_value(&arg_ty, &value, &format!("channel_value_{}", self.string_counter));
+                        let encoded = self.encode_value(
+                            &arg_ty,
+                            &value,
+                            &format!("channel_value_{}", self.string_counter),
+                        );
                         self.string_counter += 1;
                         instrs.extend(encoded.0);
                         formatted_args.push(format!("i64 {}", encoded.1));
@@ -1402,11 +1964,20 @@ impl TextualLlvmEmitter {
                         formatted_args.push(format!("i64 %{}", ext_reg));
                         continue;
                     }
-                    if symbol == "ube_output_i64" && index == 1 && matches!(arg_ty, Type::Int | Type::Byte) {
+                    if symbol == "ube_output_i64"
+                        && index == 1
+                        && matches!(arg_ty, Type::Int | Type::Byte)
+                    {
                         let ext_reg = format!("ext_{}", self.string_counter);
                         self.string_counter += 1;
                         let val_str = self.emit_operand(a);
-                        instrs.push(format!("%{} = {} {} {} to i64", ext_reg, if arg_ty == Type::Byte { "zext" } else { "sext" }, self.type_to_llvm(&arg_ty), val_str));
+                        instrs.push(format!(
+                            "%{} = {} {} {} to i64",
+                            ext_reg,
+                            if arg_ty == Type::Byte { "zext" } else { "sext" },
+                            self.type_to_llvm(&arg_ty),
+                            val_str
+                        ));
                         formatted_args.push(format!("i64 %{}", ext_reg));
                     } else {
                         formatted_args.push(format!(
@@ -1420,7 +1991,10 @@ impl TextualLlvmEmitter {
                 let call_str = if ret_ty == &Type::Void || ret_ty_str == "void" {
                     format!("call void @{}({})", symbol, args_str)
                 } else if let Some(r) = dest {
-                    format!("%{} = call {} @{}({})", r.0, ret_ty_str, emitted_symbol, args_str)
+                    format!(
+                        "%{} = call {} @{}({})",
+                        r.0, ret_ty_str, emitted_symbol, args_str
+                    )
                 } else {
                     format!("call {} @{}({})", ret_ty_str, emitted_symbol, args_str)
                 };
@@ -1487,8 +2061,7 @@ impl TextualLlvmEmitter {
             } => self.emit_async_call(
                 *dest,
                 callback,
-                class_name,
-                method_name,
+                (class_name, method_name),
                 receiver,
                 args,
                 result_ty,
@@ -1522,7 +2095,8 @@ impl TextualLlvmEmitter {
                     "%{} = call {{ i64, i64 }} @ube_task_await_value(i8* {})",
                     raw, task_value
                 ));
-                let decoded = self.decode_value(result_ty, &format!("%{}", raw), &dest.0.to_string());
+                let decoded =
+                    self.decode_value(result_ty, &format!("%{}", raw), &dest.0.to_string());
                 instructions.extend(decoded.0);
                 instructions.push(format!(
                     "%{} = call i8* @ube_exception_take()",
@@ -1568,20 +2142,33 @@ impl TextualLlvmEmitter {
 
     fn gc_pointer(&mut self, value: &str, ty: &Type) -> (Vec<String>, String) {
         let llvm = self.type_to_llvm(ty);
-        if llvm == "i8*" { return (Vec::new(), value.into()); }
-        let name = format!("gc_pointer_{}", self.string_counter); self.string_counter += 1;
-        (vec![format!("%{} = bitcast {} {} to i8*", name, llvm, value)], format!("%{}", name))
+        if llvm == "i8*" {
+            return (Vec::new(), value.into());
+        }
+        let name = format!("gc_pointer_{}", self.string_counter);
+        self.string_counter += 1;
+        (
+            vec![format!("%{} = bitcast {} {} to i8*", name, llvm, value)],
+            format!("%{}", name),
+        )
     }
 
     fn gc_pin(&mut self, value: &str, ty: &Type, key: usize) -> String {
-        if !self.type_to_llvm(ty).ends_with('*') { return String::new(); }
+        if !self.type_to_llvm(ty).ends_with('*') {
+            return String::new();
+        }
         let (mut instructions, value) = self.gc_pointer(value, ty);
-        instructions.push(format!("call void @ube_gc_frame_pin(i64 {}, i8* {})", key, value));
+        instructions.push(format!(
+            "call void @ube_gc_frame_pin(i64 {}, i8* {})",
+            key, value
+        ));
         instructions.join("\n  ")
     }
 
     fn gc_escape(&mut self, value: &IrOperand) -> String {
-        if !self.type_to_llvm(&value.get_type()).ends_with('*') { return String::new(); }
+        if !self.type_to_llvm(&value.get_type()).ends_with('*') {
+            return String::new();
+        }
         let operand = self.emit_operand(value);
         let (mut instructions, value) = self.gc_pointer(&operand, &value.get_type());
         instructions.push(format!("call void @ube_gc_escape(i8* {})", value));
@@ -1593,48 +2180,101 @@ impl TextualLlvmEmitter {
         let to = self.type_to_llvm(target);
         let operand = self.emit_operand(value);
         if matches!(value, IrOperand::Null | IrOperand::NullOf(_)) {
-            return (vec![], if target.nullable_scalar_inner().is_some() { "zeroinitializer".into() } else { operand });
+            return (
+                vec![],
+                if target.nullable_scalar_inner().is_some() {
+                    "zeroinitializer".into()
+                } else {
+                    operand
+                },
+            );
         }
-        if from == to { return (vec![], operand); }
-        if let (Some(source), Some(inner)) = (value.get_type().nullable_scalar_inner(), target.nullable_scalar_inner()) {
+        if from == to {
+            return (vec![], operand);
+        }
+        if let (Some(source), Some(inner)) = (
+            value.get_type().nullable_scalar_inner(),
+            target.nullable_scalar_inner(),
+        ) {
             let name = format!("nullable_convert_{}", self.string_counter);
             self.string_counter += 1;
             let source_llvm = self.type_to_llvm(source);
             let inner_llvm = self.type_to_llvm(inner);
-            let mut lines = vec![format!("%{name}_present = extractvalue {from} {operand}, 0"), format!("%{name}_payload = extractvalue {from} {operand}, 1")];
-            let op = if source_llvm == "i32" && inner_llvm == "i64" { "sext" }
-                else if source_llvm == "i64" && inner_llvm == "i32" { "trunc" }
-                else if inner_llvm == "double" { "sitofp" } else { "bitcast" };
-            lines.push(format!("%{name}_converted = {op} {source_llvm} %{name}_payload to {inner_llvm}"));
-            lines.push(format!("%{name}_tagged = insertvalue {to} zeroinitializer, i1 %{name}_present, 0"));
-            lines.push(format!("%{name} = insertvalue {to} %{name}_tagged, {inner_llvm} %{name}_converted, 1"));
+            let mut lines = vec![
+                format!("%{name}_present = extractvalue {from} {operand}, 0"),
+                format!("%{name}_payload = extractvalue {from} {operand}, 1"),
+            ];
+            let op = if source_llvm == "i32" && inner_llvm == "i64" {
+                "sext"
+            } else if source_llvm == "i64" && inner_llvm == "i32" {
+                "trunc"
+            } else if inner_llvm == "double" {
+                "sitofp"
+            } else {
+                "bitcast"
+            };
+            lines.push(format!(
+                "%{name}_converted = {op} {source_llvm} %{name}_payload to {inner_llvm}"
+            ));
+            lines.push(format!(
+                "%{name}_tagged = insertvalue {to} zeroinitializer, i1 %{name}_present, 0"
+            ));
+            lines.push(format!(
+                "%{name} = insertvalue {to} %{name}_tagged, {inner_llvm} %{name}_converted, 1"
+            ));
             return (lines, format!("%{name}"));
         }
         if let Some(inner) = target.nullable_scalar_inner() {
             let (mut instructions, payload) = self.coerce(value, inner);
             let name = format!("nullable_{}", self.string_counter);
             self.string_counter += 1;
-            instructions.push(format!("%{}_tag = insertvalue {} zeroinitializer, i1 true, 0", name, to));
-            instructions.push(format!("%{} = insertvalue {} %{}_tag, {} {}, 1", name, to, name, self.type_to_llvm(inner), payload));
+            instructions.push(format!(
+                "%{}_tag = insertvalue {} zeroinitializer, i1 true, 0",
+                name, to
+            ));
+            instructions.push(format!(
+                "%{} = insertvalue {} %{}_tag, {} {}, 1",
+                name,
+                to,
+                name,
+                self.type_to_llvm(inner),
+                payload
+            ));
             return (instructions, format!("%{}", name));
         }
         if value.get_type().nullable_scalar_inner().is_some() {
             let name = format!("unwrapped_{}", self.string_counter);
             self.string_counter += 1;
-            return (vec![format!("%{} = extractvalue {} {}, 1", name, from, operand)], format!("%{}", name));
+            return (
+                vec![format!("%{} = extractvalue {} {}, 1", name, from, operand)],
+                format!("%{}", name),
+            );
         }
         let name = format!("coerce_{}", self.string_counter);
         self.string_counter += 1;
-        let op = if from.ends_with('*') && to.ends_with('*') { "bitcast" }
-            else if from == "i32" && to == "i64" { "sext" }
-            else if from.starts_with('i') && to.starts_with('i') {
-                let source_bits = from[1..].parse::<u32>().unwrap_or(0);
-                let target_bits = to[1..].parse::<u32>().unwrap_or(0);
-                if source_bits > target_bits { "trunc" } else if from == "i32" || from == "i64" { "sext" } else { "zext" }
+        let op = if from.ends_with('*') && to.ends_with('*') {
+            "bitcast"
+        } else if from == "i32" && to == "i64" {
+            "sext"
+        } else if from.starts_with('i') && to.starts_with('i') {
+            let source_bits = from[1..].parse::<u32>().unwrap_or(0);
+            let target_bits = to[1..].parse::<u32>().unwrap_or(0);
+            if source_bits > target_bits {
+                "trunc"
+            } else if from == "i32" || from == "i64" {
+                "sext"
+            } else {
+                "zext"
             }
-            else if (from == "i32" || from == "i64") && to == "double" { "sitofp" }
-            else { "bitcast" };
-        (vec![format!("%{} = {} {} {} to {}", name, op, from, operand, to)], format!("%{}", name))
+        } else if (from == "i32" || from == "i64") && to == "double" {
+            "sitofp"
+        } else {
+            "bitcast"
+        };
+        (
+            vec![format!("%{} = {} {} {} to {}", name, op, from, operand, to)],
+            format!("%{}", name),
+        )
     }
 
     fn emit_operand(&mut self, op: &IrOperand) -> String {
@@ -1649,13 +2289,15 @@ impl TextualLlvmEmitter {
                 self.string_constants.insert(label.clone(), v.clone());
                 format!(
                     "getelementptr inbounds ([{} x i8], [{} x i8]* @{}, i32 0, i32 0)",
-                    v.as_bytes().len() + 1,
-                    v.as_bytes().len() + 1,
+                    v.len() + 1,
+                    v.len() + 1,
                     label
                 )
             }
             IrOperand::ConstantBool(v) => (if *v { "true" } else { "false" }).to_string(),
-            IrOperand::NullOf(ty) if ty.nullable_scalar_inner().is_some() => "zeroinitializer".into(),
+            IrOperand::NullOf(ty) if ty.nullable_scalar_inner().is_some() => {
+                "zeroinitializer".into()
+            }
             IrOperand::Null | IrOperand::NullOf(_) => "null".to_string(),
         }
     }
@@ -1676,12 +2318,35 @@ impl TextualLlvmEmitter {
             Type::Async(_) => "i8*".to_string(),
             Type::Channel(_) => "i8*".to_string(),
             Type::Class { name }
-                if matches!(name.as_str(), "Html" | "Async" | "Channel" | "List" | "Map" | "TaskOutcome" | "TaskOutcomes" | "ConsoleArgs" | "Cache" | "KeyValueStore" | "Xml" | "XmlDocument" | "XmlElement" | "XmlOptions") =>
+                if matches!(
+                    name.as_str(),
+                    "Html"
+                        | "Async"
+                        | "Channel"
+                        | "List"
+                        | "Map"
+                        | "TaskOutcome"
+                        | "TaskOutcomes"
+                        | "ConsoleArgs"
+                        | "Cache"
+                        | "KeyValueStore"
+                        | "Xml"
+                        | "XmlDocument"
+                        | "XmlElement"
+                        | "XmlOptions"
+                ) =>
             {
                 "i8*".to_string()
             }
             Type::Class { name } => format!("%{}*", name),
-            Type::Orm { kind, .. } => format!("%{}*", match kind { crate::orm::Kind::Rows => "SQLResult", crate::orm::Kind::Projection => "OrmQuery", _ => kind.class() }),
+            Type::Orm { kind, .. } => format!(
+                "%{}*",
+                match kind {
+                    crate::orm::Kind::Rows => "SQLResult",
+                    crate::orm::Kind::Projection => "OrmQuery",
+                    _ => kind.class(),
+                }
+            ),
             Type::Nullable(inner) => {
                 if ty.nullable_scalar_inner().is_some() {
                     return format!("{{ i1, {} }}", self.type_to_llvm(inner));
@@ -1753,7 +2418,10 @@ impl TextualLlvmEmitter {
                 format!("%{}", name),
             ),
             Type::Void => (Vec::new(), "0".to_string()),
-            Type::Long => (vec![format!("%{} = add i64 {}, 0", name, value)], format!("%{}", name)),
+            Type::Long => (
+                vec![format!("%{} = add i64 {}, 0", name, value)],
+                format!("%{}", name),
+            ),
             Type::Channel(_) => (
                 vec![format!("%{} = inttoptr i64 {} to i8*", name, value)],
                 format!("%{}", name),
@@ -1773,28 +2441,51 @@ impl TextualLlvmEmitter {
     fn encode_value(&self, ty: &Type, value: &str, name: &str) -> (Vec<String>, String, String) {
         if let Some(inner) = ty.nullable_scalar_inner() {
             let llvm = self.type_to_llvm(ty);
-            let mut lines = vec![format!("%{name}_present = extractvalue {llvm} {value}, 0"), format!("%{name}_value = extractvalue {llvm} {value}, 1"), format!("%{name}_meta = zext i1 %{name}_present to i64")];
+            let mut lines = vec![
+                format!("%{name}_present = extractvalue {llvm} {value}, 0"),
+                format!("%{name}_value = extractvalue {llvm} {value}, 1"),
+                format!("%{name}_meta = zext i1 %{name}_present to i64"),
+            ];
             let encoded = self.encode_i64(inner, &format!("%{name}_value"), name);
             lines.extend(encoded.0);
             (lines, encoded.1, format!("%{name}_meta"))
         } else {
             let encoded = self.encode_i64(ty, value, name);
-            let kind = match ty { Type::Int => 1, Type::Long => 2, Type::Byte => 3, Type::Bool => 4, Type::Decimal => 5, Type::String => 6, _ => 7 };
+            let kind = match ty {
+                Type::Int => 1,
+                Type::Long => 2,
+                Type::Byte => 3,
+                Type::Bool => 4,
+                Type::Decimal => 5,
+                Type::String => 6,
+                _ => 7,
+            };
             (encoded.0, encoded.1, (1 | (kind << 8)).to_string())
         }
     }
 
     fn decode_value(&self, ty: &Type, value: &str, name: &str) -> (Vec<String>, String) {
         let temp = format!("transport_{name}");
-        let mut lines = vec![format!("%{temp}_payload = extractvalue {{ i64, i64 }} {value}, 0")];
+        let mut lines = vec![format!(
+            "%{temp}_payload = extractvalue {{ i64, i64 }} {value}, 0"
+        )];
         if let Some(inner) = ty.nullable_scalar_inner() {
-            lines.push(format!("%{temp}_meta = extractvalue {{ i64, i64 }} {value}, 1"));
+            lines.push(format!(
+                "%{temp}_meta = extractvalue {{ i64, i64 }} {value}, 1"
+            ));
             lines.push(format!("%{temp}_present = icmp ne i64 %{temp}_meta, 0"));
-            let decoded = self.decode_i64(inner, &format!("%{temp}_payload"), &format!("{temp}_value"));
+            let decoded =
+                self.decode_i64(inner, &format!("%{temp}_payload"), &format!("{temp}_value"));
             lines.extend(decoded.0);
             let llvm = self.type_to_llvm(ty);
-            lines.push(format!("%{temp}_tagged = insertvalue {llvm} zeroinitializer, i1 %{temp}_present, 0"));
-            lines.push(format!("%{name} = insertvalue {llvm} %{temp}_tagged, {} {}, 1", self.type_to_llvm(inner), decoded.1));
+            lines.push(format!(
+                "%{temp}_tagged = insertvalue {llvm} zeroinitializer, i1 %{temp}_present, 0"
+            ));
+            lines.push(format!(
+                "%{name} = insertvalue {llvm} %{temp}_tagged, {} {}, 1",
+                self.type_to_llvm(inner),
+                decoded.1
+            ));
             (lines, format!("%{name}"))
         } else {
             let decoded = self.decode_i64(ty, &format!("%{temp}_payload"), name);
@@ -1806,17 +2497,31 @@ impl TextualLlvmEmitter {
     fn scalar_field(&self, gep: &str, ty: &Type) -> (Vec<String>, String, String, usize) {
         let mut lines = Vec::new();
         let inner = ty.nullable_scalar_inner().unwrap_or(ty);
-        let width = match inner { Type::Bool | Type::Byte => 1, Type::Int => 4, _ => 8 };
+        let width = match inner {
+            Type::Bool | Type::Byte => 1,
+            Type::Int => 4,
+            _ => 8,
+        };
         let llvm = self.type_to_llvm(ty);
         let payload = if ty.nullable_scalar_inner().is_some() {
-            lines.push(format!("%{gep}_data = getelementptr {llvm}, {llvm}* %{gep}, i32 0, i32 1"));
+            lines.push(format!(
+                "%{gep}_data = getelementptr {llvm}, {llvm}* %{gep}, i32 0, i32 1"
+            ));
             format!("%{gep}_data")
-        } else { format!("%{gep}") };
-        lines.push(format!("%{gep}_bytes = bitcast {}* {} to i8*", self.type_to_llvm(inner), payload));
+        } else {
+            format!("%{gep}")
+        };
+        lines.push(format!(
+            "%{gep}_bytes = bitcast {}* {} to i8*",
+            self.type_to_llvm(inner),
+            payload
+        ));
         let presence = if ty.nullable_scalar_inner().is_some() {
             lines.push(format!("%{gep}_tag = bitcast {llvm}* %{gep} to i8*"));
             format!("%{gep}_tag")
-        } else { "null".into() };
+        } else {
+            "null".into()
+        };
         (lines, format!("%{gep}_bytes"), presence, width)
     }
 
@@ -1824,12 +2529,12 @@ impl TextualLlvmEmitter {
         &mut self,
         dest: Register,
         callback: &str,
-        class_name: &str,
-        method_name: &str,
+        method: (&str, &str),
         receiver: &IrOperand,
         args: &[IrOperand],
         result_ty: &Type,
     ) -> String {
+        let (class_name, method_name) = method;
         let mut instructions = vec![format!(
             "%task_ctx_{} = call i8* @ube_task_context_create(i64 {})",
             dest.0,
@@ -1841,16 +2546,26 @@ impl TextualLlvmEmitter {
                 .map(|arg| (arg.get_type(), self.emit_operand(arg))),
         );
         for (index, (ty, value)) in captures.iter().enumerate() {
-            let encoded = self.encode_value(ty, value, &format!("task_capture_{}_{}", dest.0, index));
+            let encoded =
+                self.encode_value(ty, value, &format!("task_capture_{}_{}", dest.0, index));
             instructions.extend(encoded.0);
             instructions.push(format!(
                 "call void @ube_task_context_set_value(i8* %task_ctx_{}, i64 {}, i64 {}, i64 {})",
                 dest.0, index, encoded.1, encoded.2
             ));
         }
-        if let Some(size) = self.yielding.get(&(class_name.to_owned(), method_name.to_owned())) {
-            instructions.push(format!("%task_fn_{} = ptrtoint i1 (i8*)* @__ube_poll_{}_{} to i64", dest.0, class_name, method_name));
-            instructions.push(format!("%{} = call i8* @ube_task_spawn_poll(i64 %task_fn_{}, i8* %task_ctx_{}, i64 {})", dest.0, dest.0, dest.0, size));
+        if let Some(size) = self
+            .yielding
+            .get(&(class_name.to_owned(), method_name.to_owned()))
+        {
+            instructions.push(format!(
+                "%task_fn_{} = ptrtoint i1 (i8*)* @__ube_poll_{}_{} to i64",
+                dest.0, class_name, method_name
+            ));
+            instructions.push(format!(
+                "%{} = call i8* @ube_task_spawn_poll(i64 %task_fn_{}, i8* %task_ctx_{}, i64 {})",
+                dest.0, dest.0, dest.0, size
+            ));
             return instructions.join("\n  ");
         }
         instructions.push(format!(
@@ -1892,16 +2607,26 @@ impl TextualLlvmEmitter {
                 .map(|capture| (capture.get_type(), self.emit_operand(capture))),
         );
         for (index, (ty, value)) in encoded_captures.iter().enumerate() {
-            let encoded = self.encode_value(ty, value, &format!("task_capture_{}_{}", dest.0, index));
+            let encoded =
+                self.encode_value(ty, value, &format!("task_capture_{}_{}", dest.0, index));
             instructions.extend(encoded.0);
             instructions.push(format!(
                 "call void @ube_task_context_set_value(i8* %task_ctx_{}, i64 {}, i64 {}, i64 {})",
                 dest.0, index, encoded.1, encoded.2
             ));
         }
-        if let Some(size) = self.yielding.get(&(class_name.to_owned(), method_name.to_owned())) {
-            instructions.push(format!("%task_fn_{} = ptrtoint i1 (i8*)* @__ube_poll_{}_{} to i64", dest.0, class_name, method_name));
-            instructions.push(format!("%{} = call i8* @ube_task_spawn_poll(i64 %task_fn_{}, i8* %task_ctx_{}, i64 {})", dest.0, dest.0, dest.0, size));
+        if let Some(size) = self
+            .yielding
+            .get(&(class_name.to_owned(), method_name.to_owned()))
+        {
+            instructions.push(format!(
+                "%task_fn_{} = ptrtoint i1 (i8*)* @__ube_poll_{}_{} to i64",
+                dest.0, class_name, method_name
+            ));
+            instructions.push(format!(
+                "%{} = call i8* @ube_task_spawn_poll(i64 %task_fn_{}, i8* %task_ctx_{}, i64 {})",
+                dest.0, dest.0, dest.0, size
+            ));
             return instructions.join("\n  ");
         }
         instructions.push(format!(
@@ -1960,8 +2685,14 @@ impl TextualLlvmEmitter {
                 &format!("{}_encoded", callback),
             );
             body.extend(encoded.0.into_iter().map(|line| format!("  {}", line)));
-            body.push(format!("  %{}_payload = insertvalue {{ i64, i64 }} zeroinitializer, i64 {}, 0", callback, encoded.1));
-            body.push(format!("  %{}_transport = insertvalue {{ i64, i64 }} %{}_payload, i64 {}, 1", callback, callback, encoded.2));
+            body.push(format!(
+                "  %{}_payload = insertvalue {{ i64, i64 }} zeroinitializer, i64 {}, 0",
+                callback, encoded.1
+            ));
+            body.push(format!(
+                "  %{}_transport = insertvalue {{ i64, i64 }} %{}_payload, i64 {}, 1",
+                callback, callback, encoded.2
+            ));
             body.push(format!("  ret {{ i64, i64 }} %{}_transport", callback));
         }
         format!(

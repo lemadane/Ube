@@ -43,8 +43,8 @@ class App {
         nested[0] = [2, 3]
         nested[0][2] = 4
         print(nested[0][2])
-        (List of Item) objects = [Item('old')]
-        objects[0] = Item('new')
+        (List of Item) objects = [new Item('old')]
+        objects[0] = new Item('new')
         print(objects[0].name())
         (List of int | string) mixed = [1]
         mixed[0] = 'text'

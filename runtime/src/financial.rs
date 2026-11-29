@@ -24,8 +24,14 @@ pub struct UbeRate {
     pub value: f64,
 }
 
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_currency_create(code_ptr: *const c_char) -> *mut UbeCurrency {
+pub unsafe extern "C" fn ube_currency_create(code_ptr: *const c_char) -> *mut UbeCurrency {
     let code_str = if !code_ptr.is_null() {
         unsafe { CStr::from_ptr(code_ptr).to_string_lossy().to_string() }
     } else {
@@ -38,8 +44,12 @@ pub extern "C" fn ube_currency_create(code_ptr: *const c_char) -> *mut UbeCurren
     Box::into_raw(curr)
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_currency_code(ptr: *mut UbeCurrency) -> *mut c_char {
+pub unsafe extern "C" fn ube_currency_code(ptr: *mut UbeCurrency) -> *mut c_char {
     if !ptr.is_null() {
         unsafe { (*ptr).code }
     } else {
@@ -107,7 +117,7 @@ fn exact_multiply(left: Decimal, right: Decimal, percent: bool) -> Result<Decima
 
 fn exact_money(amount: Decimal, currency: *mut UbeCurrency) -> *mut UbeMoney {
     let currency = if currency.is_null() {
-        ube_currency_create(c"PHP".as_ptr())
+        unsafe { ube_currency_create(c"PHP".as_ptr()) }
     } else {
         currency
     };
@@ -126,8 +136,17 @@ pub extern "C" fn ube_money_create(amount: f64, currency: *mut UbeCurrency) -> *
     }
 }
 
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_money_parse(amount: *const c_char, code: *const c_char) -> *mut UbeMoney {
+pub unsafe extern "C" fn ube_money_parse(
+    amount: *const c_char,
+    code: *const c_char,
+) -> *mut UbeMoney {
     if amount.is_null() || code.is_null() {
         return money_error("Money.parse requires decimal text and a currency code");
     }
@@ -145,8 +164,12 @@ pub extern "C" fn ube_money_parse(amount: *const c_char, code: *const c_char) ->
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_money_amount_text(ptr: *mut UbeMoney) -> *mut c_char {
+pub unsafe extern "C" fn ube_money_amount_text(ptr: *mut UbeMoney) -> *mut c_char {
     if ptr.is_null() {
         money_error("Money.amountText requires an instance");
         return std::ptr::null_mut();
@@ -156,8 +179,14 @@ pub extern "C" fn ube_money_amount_text(ptr: *mut UbeMoney) -> *mut c_char {
         .into_raw()
 }
 
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_money_multiply_percent_text(
+pub unsafe extern "C" fn ube_money_multiply_percent_text(
     ptr: *mut UbeMoney,
     value: *const c_char,
 ) -> *mut UbeMoney {
@@ -177,8 +206,14 @@ pub extern "C" fn ube_money_multiply_percent_text(
     }
 }
 
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_money_convert_exact(
+pub unsafe extern "C" fn ube_money_convert_exact(
     ptr: *mut UbeMoney,
     code: *const c_char,
     value: *const c_char,
@@ -204,46 +239,45 @@ pub extern "C" fn ube_money_convert_exact(
 
 #[no_mangle]
 pub extern "C" fn ube_money_php(amount: f64) -> *mut UbeMoney {
-    ube_money_create(
-        amount,
-        ube_currency_create(CString::new("PHP").unwrap().as_ptr()),
-    )
+    ube_money_create(amount, unsafe {
+        ube_currency_create(CString::new("PHP").unwrap().as_ptr())
+    })
 }
 
 #[no_mangle]
 pub extern "C" fn ube_money_usd(amount: f64) -> *mut UbeMoney {
-    ube_money_create(
-        amount,
-        ube_currency_create(CString::new("USD").unwrap().as_ptr()),
-    )
+    ube_money_create(amount, unsafe {
+        ube_currency_create(CString::new("USD").unwrap().as_ptr())
+    })
 }
 
 #[no_mangle]
 pub extern "C" fn ube_money_eur(amount: f64) -> *mut UbeMoney {
-    ube_money_create(
-        amount,
-        ube_currency_create(CString::new("EUR").unwrap().as_ptr()),
-    )
+    ube_money_create(amount, unsafe {
+        ube_currency_create(CString::new("EUR").unwrap().as_ptr())
+    })
 }
 
 #[no_mangle]
 pub extern "C" fn ube_money_jpy(amount: f64) -> *mut UbeMoney {
-    ube_money_create(
-        amount,
-        ube_currency_create(CString::new("JPY").unwrap().as_ptr()),
-    )
+    ube_money_create(amount, unsafe {
+        ube_currency_create(CString::new("JPY").unwrap().as_ptr())
+    })
 }
 
 #[no_mangle]
 pub extern "C" fn ube_money_gbp(amount: f64) -> *mut UbeMoney {
-    ube_money_create(
-        amount,
-        ube_currency_create(CString::new("GBP").unwrap().as_ptr()),
-    )
+    ube_money_create(amount, unsafe {
+        ube_currency_create(CString::new("GBP").unwrap().as_ptr())
+    })
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_money_amount(ptr: *mut UbeMoney) -> f64 {
+pub unsafe extern "C" fn ube_money_amount(ptr: *mut UbeMoney) -> f64 {
     if !ptr.is_null() {
         unsafe { (*ptr).amount }
     } else {
@@ -251,8 +285,12 @@ pub extern "C" fn ube_money_amount(ptr: *mut UbeMoney) -> f64 {
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_money_currency(ptr: *mut UbeMoney) -> *mut UbeCurrency {
+pub unsafe extern "C" fn ube_money_currency(ptr: *mut UbeMoney) -> *mut UbeCurrency {
     if !ptr.is_null() {
         unsafe { (*ptr).currency }
     } else {
@@ -260,8 +298,12 @@ pub extern "C" fn ube_money_currency(ptr: *mut UbeMoney) -> *mut UbeCurrency {
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_money_add(m1: *mut UbeMoney, m2: *mut UbeMoney) -> *mut UbeMoney {
+pub unsafe extern "C" fn ube_money_add(m1: *mut UbeMoney, m2: *mut UbeMoney) -> *mut UbeMoney {
     if !m1.is_null() && !m2.is_null() {
         unsafe {
             let c1 = CStr::from_ptr((*(*m1).currency).code).to_string_lossy();
@@ -284,8 +326,12 @@ pub extern "C" fn ube_money_add(m1: *mut UbeMoney, m2: *mut UbeMoney) -> *mut Ub
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_money_subtract(m1: *mut UbeMoney, m2: *mut UbeMoney) -> *mut UbeMoney {
+pub unsafe extern "C" fn ube_money_subtract(m1: *mut UbeMoney, m2: *mut UbeMoney) -> *mut UbeMoney {
     if !m1.is_null() && !m2.is_null() {
         unsafe {
             let c1 = CStr::from_ptr((*(*m1).currency).code).to_string_lossy();
@@ -308,8 +354,12 @@ pub extern "C" fn ube_money_subtract(m1: *mut UbeMoney, m2: *mut UbeMoney) -> *m
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_money_multiply_percent(
+pub unsafe extern "C" fn ube_money_multiply_percent(
     m: *mut UbeMoney,
     p: *mut UbePercent,
 ) -> *mut UbeMoney {
@@ -329,8 +379,12 @@ pub extern "C" fn ube_money_multiply_percent(
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_exchange_convert(
+pub unsafe extern "C" fn ube_exchange_convert(
     m: *mut UbeMoney,
     target_curr: *mut UbeCurrency,
     rate: f64,
@@ -357,8 +411,12 @@ pub extern "C" fn ube_percent_create(value: f64) -> *mut UbePercent {
     Box::into_raw(p)
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_percent_value(ptr: *mut UbePercent) -> f64 {
+pub unsafe extern "C" fn ube_percent_value(ptr: *mut UbePercent) -> f64 {
     if !ptr.is_null() {
         unsafe { (*ptr).value }
     } else {
@@ -372,8 +430,12 @@ pub extern "C" fn ube_rate_create(value: f64) -> *mut UbeRate {
     Box::into_raw(r)
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_rate_value(ptr: *mut UbeRate) -> f64 {
+pub unsafe extern "C" fn ube_rate_value(ptr: *mut UbeRate) -> f64 {
     if !ptr.is_null() {
         unsafe { (*ptr).value }
     } else {
@@ -390,7 +452,7 @@ mod tests {
         let php = ube_money_php(10.0);
         let usd = ube_money_usd(5.0);
         for operation in [ube_money_add, ube_money_subtract] {
-            assert!(operation(php, usd).is_null());
+            assert!(unsafe { operation(php, usd) }.is_null());
             let error = crate::exceptions::take_pending();
             assert_ne!(error, 0);
             let record = unsafe { &*(error as *const crate::exceptions::ExceptionRecord) };
@@ -399,8 +461,8 @@ mod tests {
                 crate::exceptions::message(error),
                 "Money currency mismatch: PHP vs USD"
             );
-            assert_eq!(ube_money_amount(php), 10.0);
-            assert_eq!(ube_money_amount(usd), 5.0);
+            assert_eq!(unsafe { ube_money_amount(php) }, 10.0);
+            assert_eq!(unsafe { ube_money_amount(usd) }, 5.0);
         }
         unsafe {
             for money in [php, usd] {
@@ -415,14 +477,14 @@ mod tests {
     fn matching_currency_codes_allow_arithmetic_without_mutating_operands() {
         let left = ube_money_php(10.0);
         let right = ube_money_php(5.0);
-        let sum = ube_money_add(left, right);
-        let difference = ube_money_subtract(left, right);
+        let sum = unsafe { ube_money_add(left, right) };
+        let difference = unsafe { ube_money_subtract(left, right) };
         assert_ne!(sum, left);
         assert_ne!(difference, left);
-        assert_eq!(ube_money_amount(sum), 15.0);
-        assert_eq!(ube_money_amount(difference), 5.0);
-        assert_eq!(ube_money_amount(left), 10.0);
-        assert_eq!(ube_money_amount(right), 5.0);
+        assert_eq!(unsafe { ube_money_amount(sum) }, 15.0);
+        assert_eq!(unsafe { ube_money_amount(difference) }, 5.0);
+        assert_eq!(unsafe { ube_money_amount(left) }, 10.0);
+        assert_eq!(unsafe { ube_money_amount(right) }, 5.0);
         assert_eq!(crate::exceptions::take_pending(), 0);
         unsafe {
             drop(Box::from_raw(sum));

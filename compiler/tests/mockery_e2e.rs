@@ -42,7 +42,7 @@ fn generated_mocks_inject_into_structural_traits_and_verify_native_calls() {
                 Mockery.returns(greeting, 'ratio', 0.25)
                 Mockery.returns(greeting, 'large', 9007199254740993L)
                 Mockery.allow(greeting, 'notify')
-                Testicle.equal('Hello Ada', Welcome(greeting).render())
+                Testicle.equal('Hello Ada', new Welcome(greeting).render())
                 Testicle.equal(0, greeting.count())
                 Testicle.isFalse(greeting.ready())
                 Testicle.equal(0.25, greeting.ratio())
@@ -113,14 +113,14 @@ fn mocks_work_with_native_test_runner_async_consumers_and_parallel_calls() {
             testWorker() {
                 final mock = Mockery.mock(Worker)
                 Mockery.returns(mock, 'value', 42)
-                final first = Async.start(() => Consumer(mock).read())
-                final second = Async.start(() => Consumer(mock).read())
+                final first = Async.start(() => new Consumer(mock).read())
+                final second = Async.start(() => new Consumer(mock).read())
                 Testicle.equal(42, first.await())
                 Testicle.equal(42, second.await())
                 Mockery.verify(mock, 'value', 2)
                 Mockery.throws(mock, 'value', 'async failure')
                 var caught = false
-                try { final value = Async.start(() => Consumer(mock).read()).await() }
+                try { final value = Async.start(() => new Consumer(mock).read()).await() }
                 catch (MockeryError error) { caught = true }
                 Testicle.isTrue(caught)
                 Mockery.verify(mock, 'value', 3)
@@ -142,8 +142,8 @@ fn invalid_mock_contracts_stubs_names_and_internal_access_are_rejected() {
         "final mock = Mockery.mock(Service) Mockery.allow(mock, 'load')",
         "final mock = Mockery.mock(Service) Mockery.verify(mock, 'load', 'one')",
         "Mockery._call_int(1L, 'load')",
-        "final mock = Mockery()",
-        "final mock = UbeMockery_Service(1L)",
+        "final mock = new Mockery()",
+        "final mock = new UbeMockery_Service(1L)",
         "final mock = Mockery.mock(Service) Mockery.reset(mock, 1)",
     ] {
         let source = format!("trait Service {{ string load(int id) }} class App {{ start() {{ {body} }} }}");

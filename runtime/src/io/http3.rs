@@ -172,7 +172,13 @@ async fn serve_request(
                 Some(payload),
             ),
             (_, Err(status)) => (status, Vec::new(), None, None, "text/plain; charset=utf-8"),
-            _ => (400, b"Bad Request".to_vec(), None, None, "text/plain; charset=utf-8"),
+            _ => (
+                400,
+                b"Bad Request".to_vec(),
+                None,
+                None,
+                "text/plain; charset=utf-8",
+            ),
         };
         let no_body = head || status == 204 || status == 304;
         let mut response = http::Response::builder()
@@ -277,11 +283,13 @@ mod tests {
                     listener,
                     &routes,
                     files.as_ref(),
-                    Some(Arc::new(tls)),
-                    true,
+                    crate::io::http::ListenerTransport {
+                        tls: Some(Arc::new(tls)),
+                        http2: true,
+                        udp: Some(udp),
+                    },
                     &state,
                     Default::default(),
-                    Some(udp),
                 )
             });
             Self {
@@ -414,13 +422,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("index.html"), b"SPA").unwrap();
         std::fs::write(dir.path().join("app.js"), b"script").unwrap();
-        let files = crate::io::static_files::StaticFiles::new(dir.path().to_str().unwrap(), Some("index.html")).unwrap();
+        let files = crate::io::static_files::StaticFiles::new(
+            dir.path().to_str().unwrap(),
+            Some("index.html"),
+        )
+        .unwrap();
         let server = Server::with_static(Some(files));
         crate::net::get_runtime().block_on(async {
             tokio::time::timeout(Duration::from_secs(10), async {
                 let endpoint = server.endpoint(b"h3", true);
-                let quic = endpoint.connect(server.udp, "localhost").unwrap().await.unwrap();
-                let (mut driver, sender) = h3::client::new(h3_quinn::Connection::new(quic.clone())).await.unwrap();
+                let quic = endpoint
+                    .connect(server.udp, "localhost")
+                    .unwrap()
+                    .await
+                    .unwrap();
+                let (mut driver, sender) = h3::client::new(h3_quinn::Connection::new(quic.clone()))
+                    .await
+                    .unwrap();
                 let driver = tokio::spawn(async move { driver.wait_idle().await });
                 for (method, path, status, body) in [
                     ("GET", "/dashboard", 200, "SPA"),
@@ -431,12 +449,16 @@ mod tests {
                 ] {
                     let (reply, bytes) = request(sender.clone(), method, path, None).await;
                     assert_eq!(reply.status().as_u16(), status);
-                    if method == "HEAD" { assert_eq!(reply.headers()["content-length"], "3"); }
+                    if method == "HEAD" {
+                        assert_eq!(reply.headers()["content-length"], "3");
+                    }
                     assert_eq!(bytes, body.as_bytes());
                 }
                 quic.close(0u32.into(), b"done");
                 driver.abort();
-            }).await.unwrap();
+            })
+            .await
+            .unwrap();
         });
     }
 

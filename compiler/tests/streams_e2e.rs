@@ -97,9 +97,9 @@ fn object_elements_and_captured_values_survive_gc() {
     run(
         r#"class Item(int value)
     class App {
-        (Stream of Item) items() { return Stream.of(Item(7), Item(9)) }
+        (Stream of Item) items() { return Stream.of(new Item(7), new Item(9)) }
         (Stream of int) captured() {
-            final item = Item(4)
+            final item = new Item(4)
             return Stream.range(1, 3).map((int n) => n + item.value())
         }
         start() {
@@ -111,9 +111,9 @@ fn object_elements_and_captured_values_survive_gc() {
             final list = this.items().toList()
             GarbageCollector.collect()
             print(list[0].value())
-            final first = Stream.range(1, 4).map((int n) => Item(n)).findFirst()
+            final first = Stream.range(1, 4).map((int n) => new Item(n)).findFirst()
             GarbageCollector.collect()
-            print((first else Item(99)).value())
+            print((first else new Item(99)).value())
         }
     }"#,
         "16\n11\n7\n1\n",
@@ -161,7 +161,7 @@ fn invalid_callbacks_and_typed_container_forgery_are_rejected() {
         "(Stream of int) stream = [1, 2]",
         "(List of string) names = Stream.of(1).toList()",
         "Stream.of('x').toList().add(42)",
-        "Stream()",
+        "new Stream()",
         "final x = if (true) { yield Stream.of(1) } else { yield 1 }",
         "final x = if (true) { yield Stream.of(1).toList() }",
     ] {
@@ -210,10 +210,10 @@ fn find_first_predicate_short_circuits_and_preserves_nullable_values() {
             print(missing else -1)
             print(Stream.of(0).findFirst() else this.failFallback())
             print(Stream.of('a', 'b').findFirst((string s) => s == 'b') else 'missing')
-            final first = Stream.range(1, 4).map((int n) => Item(n))
+            final first = Stream.range(1, 4).map((int n) => new Item(n))
                 .findFirst((Item item) => this.second(item))
             GarbageCollector.collect()
-            print((first else Item(99)).value())
+            print((first else new Item(99)).value())
             final bad = Stream.of(1, 2)
             try { bad.findFirst((int n) => this.fails(n)) }
             catch (GenericError error) { print('caught') }
@@ -307,7 +307,14 @@ fn empty_streams_and_skip_limit_boundaries() {
 #[test]
 fn collection_length_replaces_the_abbreviated_name() {
     use ube_compiler::{lexer::Lexer, parser::Parser, semantics::TypeChecker};
-    for receiver in ["List", "Map", "(List of int)", "JsonArray", "ConsoleArgs", "TaskOutcomes"] {
+    for receiver in [
+        "List",
+        "Map",
+        "(List of int)",
+        "JsonArray",
+        "ConsoleArgs",
+        "TaskOutcomes",
+    ] {
         for (method, accepted) in [("length", true), ("len", false)] {
             let source = format!(
                 "class App {{ int measure({receiver} values) {{ return values.{method}() }} start() {{}} }}"
@@ -316,8 +323,12 @@ fn collection_length_replaces_the_abbreviated_name() {
             let program = parser.parse_program();
             assert!(parser.diagnostics.is_empty(), "{source}");
             let mut checker = TypeChecker::new();
-            assert_eq!(checker.check_program(&program), accepted,
-                "{receiver}.{method}(): {:?}", checker.diagnostics);
+            assert_eq!(
+                checker.check_program(&program),
+                accepted,
+                "{receiver}.{method}(): {:?}",
+                checker.diagnostics
+            );
         }
     }
 }

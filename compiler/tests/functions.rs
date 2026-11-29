@@ -17,10 +17,16 @@ fn legacy_arrows_are_rejected_in_every_function_form() {
         let entry = dir.path().join("App.ube");
         fs::write(&entry, source).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_ube-compiler"))
-            .arg("check").arg(entry).output().unwrap();
+            .arg("check")
+            .arg(entry)
+            .output()
+            .unwrap();
         assert!(!output.status.success(), "accepted legacy syntax: {body}");
-        assert!(String::from_utf8_lossy(&output.stderr).contains("use '=>'"),
-            "{}", String::from_utf8_lossy(&output.stderr));
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("use '=>'"),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 }
 
@@ -87,7 +93,7 @@ class App {
         GarbageCollector.collect()
         Console.printLine(snapshot())
         (Func(int) => int) typed = (int value) => value * 2
-        final boxed = Boxed(typed)
+        final boxed = new Boxed(typed)
         GarbageCollector.collect()
         Console.printLine(boxed.transform()(6))
         Func(string) => void output = (string text) => Console.printLine(text)
@@ -127,7 +133,7 @@ class App(var int calls) {
     int fail() { throw 'closure failure' }
     Func() => int failure() { return () => this.fail() }
     Func() => int capturedObject() {
-        final value = Holder(42)
+        final value = new Holder(42)
         return () => value.value()
     }
     start() {
@@ -215,7 +221,7 @@ class App {
         Console.printLine(pending.isCancelled())
 
         try {
-            Async.failed(GenericError('expected failure')).await()
+            Async.failed(new GenericError('expected failure')).await()
         } catch (Error error) {
             Console.printLine(error.message())
         }
@@ -273,7 +279,7 @@ class App {
         var operation = () => 0
         var index = 0
         while (index < 1000) {
-            final unrelated = Holder(index)
+            final unrelated = new Holder(index)
             operation = () => 7
             index = index + 1
         }
@@ -306,8 +312,8 @@ class App {
     }
     async int fail() { throw 'async failed' }
     start() {
-        final left = (Channel of int)(1)
-        final right = (Channel of int)(1)
+        final left = new (Channel of int)(1)
+        final right = new (Channel of int)(1)
         (Async of int) first = this.exchange(left, right, 10)
         (Async of int) second = this.exchange(right, left, 20)
         Console.printLine(first.await())
@@ -362,7 +368,8 @@ fn async_await_methods_reject_invalid_receivers_and_arguments() {
 
 #[test]
 fn java_style_block_lambdas_capture_return_and_run_as_tasks() {
-    runs(r#"
+    runs(
+        r#"
 class App {
     (Func(int) => int) makeAdder(int amount) {
         return (int value) => {
@@ -402,20 +409,37 @@ class App {
         Console.printLine(choose(false))
     }
 }
-"#, "14\n0\n15\n15\nvoid\ncleanup\n42\nblock failure\n42\nno\n");
+"#,
+        "14\n0\n15\n15\nvoid\ncleanup\n42\nblock failure\n42\nno\n",
+    );
 }
 
 #[test]
 fn java_style_block_lambdas_reject_invalid_returns_and_scope_escapes() {
     for (body, expected) in [
-        ("final f = (bool flag) => { if (flag) { return 1 } }", "every path"),
-        ("final f = (bool flag) => { if (flag) { return 1 } return 'no' }", "same type"),
-        ("final f = (bool flag) => { if (flag) { return 1 } return }", "same type"),
-        ("final f = (int x, int x) => { return x }", "Duplicate Func parameter"),
+        (
+            "final f = (bool flag) => { if (flag) { return 1 } }",
+            "every path",
+        ),
+        (
+            "final f = (bool flag) => { if (flag) { return 1 } return 'no' }",
+            "same type",
+        ),
+        (
+            "final f = (bool flag) => { if (flag) { return 1 } return }",
+            "same type",
+        ),
+        (
+            "final f = (int x, int x) => { return x }",
+            "Duplicate Func parameter",
+        ),
         ("var x = 1 final f = () => { x = 2 }", "immutable"),
         ("final f = () => { break }", "inside a loop"),
         ("final f = () => { return unknown }", "Undeclared"),
-        ("final f = () => { return Console.printLine('no') }", "bare return"),
+        (
+            "final f = () => { return Console.printLine('no') }",
+            "bare return",
+        ),
         ("final f = (int x) => { x = 2 return x }", "immutable"),
     ] {
         let source = format!("class App {{ start() {{ {body} }} }}");
@@ -424,8 +448,14 @@ fn java_style_block_lambdas_reject_invalid_returns_and_scope_escapes() {
         assert!(parser.diagnostics.is_empty(), "{:?}", parser.diagnostics);
         let mut checker = TypeChecker::new();
         checker.check_program(&program);
-        assert!(checker.diagnostics.iter().any(|error| error.message.contains(expected)),
-            "{source}: {:?}", checker.diagnostics);
+        assert!(
+            checker
+                .diagnostics
+                .iter()
+                .any(|error| error.message.contains(expected)),
+            "{source}: {:?}",
+            checker.diagnostics
+        );
     }
 }
 
@@ -444,9 +474,13 @@ fn kotlin_style_lambdas_are_rejected_with_migration_guidance() {
         let source = format!("class App {{ start() {{ {statement} }} }}");
         let mut parser = Parser::new(Lexer::new(&source));
         parser.parse_program();
-        assert!(parser.diagnostics.iter().any(|error|
-            error.message.contains("Kotlin-style lambdas are not supported")
+        assert!(
+            parser.diagnostics.iter().any(|error| error
+                .message
+                .contains("Kotlin-style lambdas are not supported")
                 && error.message.contains("(Request request) =>")),
-            "{statement}: {:?}", parser.diagnostics);
+            "{statement}: {:?}",
+            parser.diagnostics
+        );
     }
 }

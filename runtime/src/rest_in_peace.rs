@@ -82,7 +82,7 @@ fn finish<T>(result: Result<T>, fallback: T) -> T {
         }
         Err(Failure::Assertion(message)) => {
             let message = CString::new(message.replace('\0', "\\0")).unwrap();
-            crate::testing::ube_testicle_check(false, message.as_ptr());
+            unsafe { crate::testing::ube_testicle_check(false, message.as_ptr()) };
             fallback
         }
     }

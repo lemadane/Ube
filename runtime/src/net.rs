@@ -72,6 +72,12 @@ pub struct UbeHttp3Engine {
     pub routes: Arc<RwLock<HashMap<String, i64>>>,
 }
 
+impl Default for UbeHttp3Engine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl UbeHttp3Engine {
     pub fn new() -> Self {
         Self {

@@ -127,8 +127,8 @@ class GamePage {
     <footer><span>BUILT WITH UBE · PLAYED WITH COURAGE</span><span>NO COINS REQUIRED</span></footer>
     
 </main>
-${PixelRenderer().script()}
-${BrowserClient().script()}
+${new PixelRenderer().script()}
+${new BrowserClient().script()}
 </body>
 </html>`
     }

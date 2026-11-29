@@ -170,8 +170,12 @@ pub extern "C" fn ube_file_exists(path_ptr: *const c_char) -> bool {
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_file_close(file_ptr: *mut UbeFile) {
+pub unsafe extern "C" fn ube_file_close(file_ptr: *mut UbeFile) {
     if !file_ptr.is_null() {
         unsafe {
             (*file_ptr).is_closed = true;
@@ -220,8 +224,12 @@ pub extern "C" fn ube_file_info(path_ptr: *const c_char) -> *mut UbeFileInfo {
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_fileinfo_size(ptr: *mut UbeFileInfo) -> i64 {
+pub unsafe extern "C" fn ube_fileinfo_size(ptr: *mut UbeFileInfo) -> i64 {
     if !ptr.is_null() {
         unsafe { (*ptr).size }
     } else {
@@ -229,8 +237,12 @@ pub extern "C" fn ube_fileinfo_size(ptr: *mut UbeFileInfo) -> i64 {
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_fileinfo_created_at(ptr: *mut UbeFileInfo) -> *mut UbeDateTime {
+pub unsafe extern "C" fn ube_fileinfo_created_at(ptr: *mut UbeFileInfo) -> *mut UbeDateTime {
     if !ptr.is_null() {
         unsafe { (*ptr).created_at }
     } else {
@@ -238,8 +250,12 @@ pub extern "C" fn ube_fileinfo_created_at(ptr: *mut UbeFileInfo) -> *mut UbeDate
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_fileinfo_modified_at(ptr: *mut UbeFileInfo) -> *mut UbeDateTime {
+pub unsafe extern "C" fn ube_fileinfo_modified_at(ptr: *mut UbeFileInfo) -> *mut UbeDateTime {
     if !ptr.is_null() {
         unsafe { (*ptr).modified_at }
     } else {
@@ -247,8 +263,12 @@ pub extern "C" fn ube_fileinfo_modified_at(ptr: *mut UbeFileInfo) -> *mut UbeDat
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_fileinfo_is_directory(ptr: *mut UbeFileInfo) -> bool {
+pub unsafe extern "C" fn ube_fileinfo_is_directory(ptr: *mut UbeFileInfo) -> bool {
     if !ptr.is_null() {
         unsafe { (*ptr).is_directory }
     } else {
@@ -301,13 +321,25 @@ pub extern "C" fn ube_directory_list(path_ptr: *const c_char) -> *mut UbeList {
             fail(format!("Invalid UTF-8 filename in '{path}'"));
             return list;
         };
-        crate::collections::add_typed(list, CString::new(name).unwrap().into_raw() as i64, 1, 6, "string");
+        crate::collections::add_typed(
+            list,
+            CString::new(name).unwrap().into_raw() as i64,
+            1,
+            6,
+            "string",
+        );
     }
     list
 }
 
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
 #[no_mangle]
-pub extern "C" fn ube_path_join(p1_ptr: *const c_char, p2_ptr: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn ube_path_join(
+    p1_ptr: *const c_char,
+    p2_ptr: *const c_char,
+) -> *mut c_char {
     let p1 = if p1_ptr.is_null() {
         ""
     } else {
@@ -322,8 +354,11 @@ pub extern "C" fn ube_path_join(p1_ptr: *const c_char, p2_ptr: *const c_char) ->
     CString::new(joined).unwrap().into_raw()
 }
 
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
 #[no_mangle]
-pub extern "C" fn ube_path_filename(path_ptr: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn ube_path_filename(path_ptr: *const c_char) -> *mut c_char {
     if path_ptr.is_null() {
         return CString::new("").unwrap().into_raw();
     }
@@ -335,8 +370,11 @@ pub extern "C" fn ube_path_filename(path_ptr: *const c_char) -> *mut c_char {
     CString::new(name).unwrap().into_raw()
 }
 
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
 #[no_mangle]
-pub extern "C" fn ube_path_extension(path_ptr: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn ube_path_extension(path_ptr: *const c_char) -> *mut c_char {
     if path_ptr.is_null() {
         return CString::new("").unwrap().into_raw();
     }
@@ -413,16 +451,18 @@ pub extern "C" fn ube_server_create() -> *mut UbeServer {
     }))
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_server_start(ptr: *mut UbeServer, port: i32) {
+pub unsafe extern "C" fn ube_server_start(ptr: *mut UbeServer, port: i32) {
     if ptr.is_null() {
-        fail(format!("Ube server error: received a null server"));
+        fail("Ube server error: received a null server".to_string());
         return;
     }
     let Ok(port) = u16::try_from(port) else {
-        fail(format!(
-            "Ube server error: port must be between 0 and 65535"
-        ));
+        fail("Ube server error: port must be between 0 and 65535".to_string());
         return;
     };
 
@@ -495,22 +535,36 @@ pub extern "C" fn ube_server_start(ptr: *mut UbeServer, port: i32) {
     // Callbacks may inspect the server and stop its atomic running flag. Do not
     // retain an exclusive borrow of the entire server across those callbacks.
     let running = unsafe { &(*ptr).is_running };
-    if let Err(error) = http::serve_listener(listener, &routes, static_files.as_ref(), tls, http2, running, sessions, udp)
-    {
+    if let Err(error) = http::serve_listener(
+        listener,
+        &routes,
+        static_files.as_ref(),
+        http::ListenerTransport { tls, http2, udp },
+        running,
+        sessions,
+    ) {
         fail(format!("Ube server accept error: {error}"));
     }
     running.store(false, Ordering::Release);
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_server_stop(ptr: *mut UbeServer) {
+pub unsafe extern "C" fn ube_server_stop(ptr: *mut UbeServer) {
     if !ptr.is_null() {
         unsafe { (*ptr).is_running.store(false, Ordering::Release) };
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_server_port(ptr: *mut UbeServer) -> i32 {
+pub unsafe extern "C" fn ube_server_port(ptr: *mut UbeServer) -> i32 {
     if !ptr.is_null() {
         unsafe { (*ptr).port }
     } else {
@@ -519,24 +573,48 @@ pub extern "C" fn ube_server_port(ptr: *mut UbeServer) -> i32 {
 }
 
 /// Configure public files before starting the server. Null fallback disables SPA routing.
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_server_serve_static(
-    ptr: *mut UbeServer, directory: *const c_char, fallback: *const c_char,
+pub unsafe extern "C" fn ube_server_serve_static(
+    ptr: *mut UbeServer,
+    directory: *const c_char,
+    fallback: *const c_char,
 ) {
     if ptr.is_null() {
         fail("Static hosting requires a server");
         return;
     }
-    let Some(directory) = text_arg(directory) else { return };
-    let fallback = if fallback.is_null() { None } else { text_arg(fallback) };
+    let Some(directory) = text_arg(directory) else {
+        return;
+    };
+    let fallback = if fallback.is_null() {
+        None
+    } else {
+        text_arg(fallback)
+    };
     match static_files::StaticFiles::new(&directory, fallback.as_deref()) {
         Ok(files) => unsafe { (*ptr).static_files = Some(files) },
         Err(error) => fail(format!("Static hosting configuration failed: {error}")),
     }
 }
 
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_server_tls(ptr: *mut UbeServer, cert: *const c_char, key: *const c_char) {
+pub unsafe extern "C" fn ube_server_tls(
+    ptr: *mut UbeServer,
+    cert: *const c_char,
+    key: *const c_char,
+) {
     if ptr.is_null() || cert.is_null() || key.is_null() {
         fail("Ube server TLS configuration requires a server, certificate path, and key path");
         return;
@@ -550,8 +628,14 @@ pub extern "C" fn ube_server_tls(ptr: *mut UbeServer, cert: *const c_char, key: 
         Err(error) => fail(format!("Ube server TLS configuration failed: {error}")),
     }
 }
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_server_route(
+pub unsafe extern "C" fn ube_server_route(
     ptr: *mut UbeServer,
     path: *const c_char,
     method: *const c_char,
@@ -596,8 +680,12 @@ pub extern "C" fn ube_request_path_int(_ptr: *mut UbeRequest, _key: *const c_cha
 pub extern "C" fn ube_request_path_long(_ptr: *mut UbeRequest, _key: *const c_char) -> i64 {
     1
 }
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_request_body(ptr: *mut UbeRequest) -> *mut c_char {
+pub unsafe extern "C" fn ube_request_body(ptr: *mut UbeRequest) -> *mut c_char {
     let body = if ptr.is_null() {
         None
     } else {
@@ -615,8 +703,17 @@ pub extern "C" fn ube_request_body(ptr: *mut UbeRequest) -> *mut c_char {
     fail("Request.body requires UTF-8 text without null bytes");
     std::ptr::null_mut()
 }
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_request_query(ptr: *mut UbeRequest, key: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn ube_request_query(
+    ptr: *mut UbeRequest,
+    key: *const c_char,
+) -> *mut c_char {
     if ptr.is_null() || key.is_null() {
         fail("Request.query requires a request and a key");
         return std::ptr::null_mut();
@@ -640,8 +737,17 @@ pub extern "C" fn ube_request_query(ptr: *mut UbeRequest, key: *const c_char) ->
         }
     }
 }
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_request_header(ptr: *mut UbeRequest, key: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn ube_request_header(
+    ptr: *mut UbeRequest,
+    key: *const c_char,
+) -> *mut c_char {
     if ptr.is_null() || key.is_null() {
         fail("Request.header requires a request and a key");
         return std::ptr::null_mut();
@@ -665,8 +771,12 @@ pub extern "C" fn ube_request_header(ptr: *mut UbeRequest, key: *const c_char) -
         }
     }
 }
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_request_has_bearer_token(ptr: *mut UbeRequest) -> bool {
+pub unsafe extern "C" fn ube_request_has_bearer_token(ptr: *mut UbeRequest) -> bool {
     if ptr.is_null() {
         return false;
     }
@@ -688,8 +798,14 @@ pub extern "C" fn ube_request_has_bearer_token(ptr: *mut UbeRequest) -> bool {
         })
 }
 
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_response_redirect(location: *const c_char) -> *mut UbeResponse {
+pub unsafe extern "C" fn ube_response_redirect(location: *const c_char) -> *mut UbeResponse {
     if location.is_null() {
         fail("Redirect location must not be null");
         return std::ptr::null_mut();
@@ -712,8 +828,17 @@ pub extern "C" fn ube_response_redirect(location: *const c_char) -> *mut UbeResp
     }))
 }
 
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_response_create(status: i32, body_ptr: *const c_char) -> *mut UbeResponse {
+pub unsafe extern "C" fn ube_response_create(
+    status: i32,
+    body_ptr: *const c_char,
+) -> *mut UbeResponse {
     let body = if body_ptr.is_null() {
         CString::new("").unwrap().into_raw()
     } else {
@@ -731,18 +856,30 @@ pub extern "C" fn ube_response_create(status: i32, body_ptr: *const c_char) -> *
 }
 
 /// JSON responses share the response body ABI while preserving their media type.
+/// # Safety
+/// Non-null pointers must reference live, aligned values of the expected type.
+/// String pointers must be readable and NUL-terminated; output buffers must be
+/// writable for their declared lengths. Callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_response_json(body: *const c_char) -> *mut UbeResponse {
+pub unsafe extern "C" fn ube_response_json(body: *const c_char) -> *mut UbeResponse {
     let response = ube_response_create(200, body);
-    unsafe { (*response).content_type = "application/json; charset=utf-8"; }
+    unsafe {
+        (*response).content_type = "application/json; charset=utf-8";
+    }
     response
 }
 
 /// Html values can only be produced by checked templates in generated code.
+/// # Safety
+/// Non-null pointers must reference live, aligned values of the expected type.
+/// String pointers must be readable and NUL-terminated; output buffers must be
+/// writable for their declared lengths. Callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_response_html(body: *const c_char) -> *mut UbeResponse {
+pub unsafe extern "C" fn ube_response_html(body: *const c_char) -> *mut UbeResponse {
     let response = ube_response_create(200, body);
-    unsafe { (*response).content_type = "text/html; charset=utf-8"; }
+    unsafe {
+        (*response).content_type = "text/html; charset=utf-8";
+    }
     response
 }
 
@@ -754,8 +891,12 @@ struct ServerContext<'a> {
     alt_svc: Option<String>,
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_request_session(ptr: *mut UbeRequest) -> *mut std::ffi::c_void {
+pub unsafe extern "C" fn ube_request_session(ptr: *mut UbeRequest) -> *mut std::ffi::c_void {
     if ptr.is_null() {
         fail("Session requires an active request");
         return std::ptr::null_mut();
@@ -798,10 +939,22 @@ fn dispatch_request(
                 }
             }
         }
-        return (404, b"Not Found".to_vec(), None, None, "text/plain; charset=utf-8");
+        return (
+            404,
+            b"Not Found".to_vec(),
+            None,
+            None,
+            "text/plain; charset=utf-8",
+        );
     };
     let (Ok(method_string), Ok(url_string)) = (CString::new(method), CString::new(url)) else {
-        return (400, b"Bad Request".to_vec(), None, None, "text/plain; charset=utf-8");
+        return (
+            400,
+            b"Bad Request".to_vec(),
+            None,
+            None,
+            "text/plain; charset=utf-8",
+        );
     };
     let mut request = UbeRequest {
         method: method_string.into_raw(),
@@ -823,7 +976,13 @@ fn dispatch_request(
     let cookie = crate::sessions::finish(request.session, context.secure);
     let failed = crate::exceptions::take_pending() != 0;
     if response.is_null() {
-        return (500, b"Internal Server Error".to_vec(), cookie, None, "text/plain; charset=utf-8");
+        return (
+            500,
+            b"Internal Server Error".to_vec(),
+            cookie,
+            None,
+            "text/plain; charset=utf-8",
+        );
     }
     let response = unsafe { Box::from_raw(response) };
     let body = if response.body.is_null() {
@@ -833,18 +992,39 @@ fn dispatch_request(
         body.as_bytes().to_vec()
     };
     if failed {
-        return (500, b"Internal Server Error".to_vec(), cookie, None, "text/plain; charset=utf-8");
+        return (
+            500,
+            b"Internal Server Error".to_vec(),
+            cookie,
+            None,
+            "text/plain; charset=utf-8",
+        );
     }
     let status = if (200..600).contains(&response.status) {
         response.status as u16
     } else {
         500
     };
-    (status, body, cookie, response.location, response.content_type)
+    (
+        status,
+        body,
+        cookie,
+        response.location,
+        response.content_type,
+    )
 }
 
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_cookie_create(name: *const c_char, val: *const c_char) -> *mut UbeCookie {
+pub unsafe extern "C" fn ube_cookie_create(
+    name: *const c_char,
+    val: *const c_char,
+) -> *mut UbeCookie {
     let n = if name.is_null() {
         CString::new("").unwrap().into_raw()
     } else {
@@ -862,8 +1042,12 @@ pub extern "C" fn ube_cookie_create(name: *const c_char, val: *const c_char) -> 
     Box::into_raw(Box::new(UbeCookie { name: n, value: v }))
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_server_enable_http2(ptr: *mut UbeServer) {
+pub unsafe extern "C" fn ube_server_enable_http2(ptr: *mut UbeServer) {
     if ptr.is_null() {
         fail("Ube server error: received a null server");
         return;
@@ -872,8 +1056,12 @@ pub extern "C" fn ube_server_enable_http2(ptr: *mut UbeServer) {
         (*ptr).http2 = true;
     }
 }
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_server_enable_http3(ptr: *mut UbeServer, port: i32) {
+pub unsafe extern "C" fn ube_server_enable_http3(ptr: *mut UbeServer, port: i32) {
     if ptr.is_null() {
         fail("HTTP/3 requires a server");
         return;
@@ -890,16 +1078,24 @@ pub extern "C" fn ube_server_enable_http3(ptr: *mut UbeServer, port: i32) {
         (*ptr).http3 = Some(port);
     }
 }
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_server_http3_port(ptr: *mut UbeServer) -> i32 {
+pub unsafe extern "C" fn ube_server_http3_port(ptr: *mut UbeServer) -> i32 {
     if ptr.is_null() {
         return -1;
     }
     unsafe { (*ptr).http3.map(i32::from).unwrap_or(-1) }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_request_protocol(ptr: *mut UbeRequest) -> *mut c_char {
+pub unsafe extern "C" fn ube_request_protocol(ptr: *mut UbeRequest) -> *mut c_char {
     let protocol = if ptr.is_null() {
         ""
     } else {
@@ -907,8 +1103,12 @@ pub extern "C" fn ube_request_protocol(ptr: *mut UbeRequest) -> *mut c_char {
     };
     CString::new(protocol).unwrap().into_raw()
 }
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_request_is_http3(ptr: *mut UbeRequest) -> bool {
+pub unsafe extern "C" fn ube_request_is_http3(ptr: *mut UbeRequest) -> bool {
     !ptr.is_null() && unsafe { (*ptr).protocol == "HTTP/3" }
 }
 
@@ -944,8 +1144,12 @@ pub extern "C" fn ube_bytes_create(capacity: usize) -> *mut UbeBytes {
     }))
 }
 
+/// # Safety
+/// A non-null `ptr` must be a live allocation returned by `ube_bytes_create`,
+/// with its original data pointer and allocation capacity. No aliases may use
+/// the buffer during or after this call, and it must not have been freed already.
 #[no_mangle]
-pub extern "C" fn ube_bytes_free(ptr: *mut UbeBytes) {
+pub unsafe extern "C" fn ube_bytes_free(ptr: *mut UbeBytes) {
     if !ptr.is_null() {
         unsafe {
             let b = Box::from_raw(ptr);
@@ -995,8 +1199,13 @@ pub extern "C" fn ube_file_open_write(path_ptr: *const c_char) -> *mut UbeOutput
     }
 }
 
+/// # Safety
+/// Non-null handles must be live runtime input-stream and byte-buffer objects.
+/// An open stream must contain a valid, exclusively accessible file handle.
+/// The buffer data must be writable for its capacity, and both objects must be
+/// exclusively accessible for the call.
 #[no_mangle]
-pub extern "C" fn ube_stream_read(
+pub unsafe extern "C" fn ube_stream_read(
     stream_ptr: *mut UbeInputStream,
     bytes_ptr: *mut UbeBytes,
     offset: usize,
@@ -1030,8 +1239,13 @@ pub extern "C" fn ube_stream_read(
     }
 }
 
+/// # Safety
+/// Non-null handles must be live runtime output-stream and byte-buffer objects.
+/// An open stream must contain a valid, exclusively accessible file handle.
+/// The buffer data must be readable for its length, and callers must prevent
+/// concurrent changes to the buffer or stream for the call.
 #[no_mangle]
-pub extern "C" fn ube_stream_write(
+pub unsafe extern "C" fn ube_stream_write(
     stream_ptr: *mut UbeOutputStream,
     bytes_ptr: *mut UbeBytes,
     offset: usize,
@@ -1064,8 +1278,12 @@ pub extern "C" fn ube_stream_write(
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_stream_pipe_to(
+pub unsafe extern "C" fn ube_stream_pipe_to(
     src_ptr: *mut UbeInputStream,
     dst_ptr: *mut UbeOutputStream,
 ) -> i64 {
@@ -1146,19 +1364,43 @@ pub struct UbeJsonArray {
     pub id: i64,
 }
 #[no_mangle]
-pub extern "C" fn ube_json_parse(ptr: *const c_char) -> *mut UbeJsonObject { crate::json::parse(ptr).cast() }
+pub extern "C" fn ube_json_parse(ptr: *const c_char) -> *mut UbeJsonObject {
+    crate::json::parse(ptr).cast()
+}
 #[no_mangle]
-pub extern "C" fn ube_json_stringify(obj: *mut UbeJsonObject) -> *mut c_char { crate::json::stringify(obj.cast()) }
+pub extern "C" fn ube_json_stringify(obj: *mut UbeJsonObject) -> *mut c_char {
+    crate::json::stringify(obj.cast())
+}
 #[no_mangle]
-pub extern "C" fn ube_jsonobject_get_string(obj: *mut UbeJsonObject, key: *const c_char) -> *mut c_char { crate::json::get_string(obj.cast(),key) }
+pub extern "C" fn ube_jsonobject_get_string(
+    obj: *mut UbeJsonObject,
+    key: *const c_char,
+) -> *mut c_char {
+    crate::json::get_string(obj.cast(), key)
+}
 #[no_mangle]
-pub extern "C" fn ube_jsonobject_get_int(obj: *mut UbeJsonObject, key: *const c_char) -> i32 { crate::json::get_int(obj.cast(),key) }
+pub extern "C" fn ube_jsonobject_get_int(obj: *mut UbeJsonObject, key: *const c_char) -> i32 {
+    crate::json::get_int(obj.cast(), key)
+}
 #[no_mangle]
-pub extern "C" fn ube_jsonobject_get_long(obj: *mut UbeJsonObject, key: *const c_char) -> i64 { crate::json::get_long(obj.cast(),key) }
+pub extern "C" fn ube_jsonobject_get_long(obj: *mut UbeJsonObject, key: *const c_char) -> i64 {
+    crate::json::get_long(obj.cast(), key)
+}
 #[no_mangle]
-pub extern "C" fn ube_jsonobject_get_decimal(obj: *mut UbeJsonObject, key: *const c_char) -> f64 { crate::json::get_decimal(obj.cast(),key) }
+pub extern "C" fn ube_jsonobject_get_decimal(obj: *mut UbeJsonObject, key: *const c_char) -> f64 {
+    crate::json::get_decimal(obj.cast(), key)
+}
+/// # Safety
+/// Non-null pointers must reference live, aligned values of the expected type.
+/// String pointers must be readable and NUL-terminated; output buffers must be
+/// writable for their declared lengths. Callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_jsonobject_get_bool(obj: *mut UbeJsonObject, key: *const c_char) -> bool { crate::json::get_bool(obj.cast(),key) }
+pub unsafe extern "C" fn ube_jsonobject_get_bool(
+    obj: *mut UbeJsonObject,
+    key: *const c_char,
+) -> bool {
+    crate::json::get_bool(obj.cast(), key)
+}
 
 #[cfg(test)]
 mod error_tests {
@@ -1166,7 +1408,7 @@ mod error_tests {
 
     #[test]
     fn json_response_preserves_body_and_media_type() {
-        let response = ube_response_json(c"{\"score\":30}".as_ptr());
+        let response = unsafe { ube_response_json(c"{\"score\":30}".as_ptr()) };
         unsafe {
             let response = Box::from_raw(response);
             assert_eq!(response.status, 200);
@@ -1183,22 +1425,22 @@ mod error_tests {
         let path_arg = CString::new(path.to_str().unwrap()).unwrap();
         let stream = ube_file_open_read(path_arg.as_ptr());
         let bytes = ube_bytes_create(4);
-        assert_eq!(ube_stream_read(stream, bytes, 0, 4), 4);
+        assert_eq!(unsafe { ube_stream_read(stream, bytes, 0, 4) }, 4);
         assert_eq!(crate::exceptions::take_pending(), 0);
-        assert_eq!(ube_stream_read(stream, bytes, 0, 4), 0);
+        assert_eq!(unsafe { ube_stream_read(stream, bytes, 0, 4) }, 0);
         assert_eq!(crate::exceptions::take_pending(), 0, "EOF is not an error");
-        assert_eq!(ube_stream_read(stream, bytes, 5, 1), 0);
+        assert_eq!(unsafe { ube_stream_read(stream, bytes, 5, 1) }, 0);
         assert_ne!(crate::exceptions::take_pending(), 0);
         unsafe {
             (*stream).is_closed = true;
         }
-        assert_eq!(ube_stream_read(stream, bytes, 0, 4), 0);
+        assert_eq!(unsafe { ube_stream_read(stream, bytes, 0, 4) }, 0);
         assert_ne!(crate::exceptions::take_pending(), 0);
         unsafe {
             let stream = Box::from_raw(stream);
             drop(Box::from_raw(stream.file_handle));
         }
-        ube_bytes_free(bytes);
+        unsafe { ube_bytes_free(bytes) };
         fs::remove_file(path).unwrap();
     }
 

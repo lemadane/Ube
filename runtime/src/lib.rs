@@ -1,35 +1,34 @@
-pub mod rest_in_peace;
-pub mod mockery;
-pub mod testing;
-pub mod collections;
+pub mod arguments;
+pub mod auth;
 pub mod cache;
-pub mod key_value_store;
-pub mod json;
-pub mod xml;
+pub mod collections;
 pub mod concurrency;
 pub mod datetime;
+pub mod exceptions;
 pub mod financial;
 pub mod gc;
-pub mod exceptions;
 pub mod geo;
-pub mod io;
-pub mod math;
-pub mod logging;
-pub mod arguments;
-pub mod observability;
-pub mod memory;
-pub mod net;
-pub mod strings;
 pub mod html;
-pub mod sqlite;
-pub mod sql;
-pub mod sql_builder;
+pub mod io;
+pub mod json;
+pub mod key_value_store;
+pub mod logging;
+pub mod math;
+pub mod memory;
+pub mod mockery;
+pub mod net;
+pub mod observability;
 pub mod orm;
-pub mod sessions;
-pub mod auth;
+pub mod rest_in_peace;
 pub mod secrets;
 pub mod sequences;
-
+pub mod sessions;
+pub mod sql;
+pub mod sql_builder;
+pub mod sqlite;
+pub mod strings;
+pub mod testing;
+pub mod xml;
 
 #[no_mangle]
 pub extern "C" fn ube_runtime_init() {

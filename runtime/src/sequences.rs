@@ -367,8 +367,12 @@ pub extern "C" fn ube_sequence_close(handle: Handle) {
         .pipelines
         .remove(&(handle as usize));
 }
+/// # Safety
+/// Non-null pointers must reference live, aligned values of the expected type.
+/// String pointers must be readable and NUL-terminated; output buffers must be
+/// writable for their declared lengths. Callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_sequence_get(list: *mut collections::UbeList, index: i32) -> i64 {
+pub unsafe extern "C" fn ube_sequence_get(list: *mut collections::UbeList, index: i32) -> i64 {
     run(|| {
         if list.is_null() || index < 0 || index as i64 >= collections::ube_list_len(list) {
             return Err(error("list index out of bounds"));
@@ -417,7 +421,7 @@ pub extern "C" fn ube_sequence_terminal(
                 }
                 3..=5 => {
                     let yes = callback.as_ref().unwrap().call(value.payload, 0)? != 0;
-                    if op == 3 && yes || op == 4 && !yes || op == 5 && yes {
+                    if yes != (op == 4) {
                         return Ok(AbiValue {
                             payload: i64::from(op == 3),
                             meta: 1,
@@ -500,8 +504,12 @@ pub extern "C" fn ube_sequence_values_add(
 ) {
     collections::add_with_retention(list, payload, 1, kind, &text(name), false);
 }
+/// # Safety
+/// A non-null `list` must be a live, exclusively owned allocation returned by
+/// `ube_list_create`. This call consumes it; the caller must not use it again.
+/// A non-null `name` must be a readable NUL-terminated string for the call.
 #[no_mangle]
-pub extern "C" fn ube_sequence_owned_source(
+pub unsafe extern "C" fn ube_sequence_owned_source(
     list: *mut collections::UbeList,
     kind: i64,
     name: *const c_char,
@@ -539,6 +547,30 @@ pub extern "C" fn ube_sequence_list_set(
     }
 }
 
+#[no_mangle]
+pub extern "C" fn ube_sequence_invalid_callback() -> i64 {
+    exceptions::set_pending(error("callback does not implement its declared signature"));
+    0
+}
+
+/// # Safety
+/// Non-null pointers must reference live, aligned values of the expected type.
+/// String pointers must be readable and NUL-terminated; output buffers must be
+/// writable for their declared lengths. Callers must synchronize conflicting access.
+#[no_mangle]
+pub unsafe extern "C" fn ube_sequence_get_tagged(
+    list: *mut collections::UbeList,
+    index: i32,
+) -> crate::concurrency::AbiValue {
+    match collections::get_tagged(list, index) {
+        Some(value) => value,
+        None => {
+            ube_sequence_get(list, index);
+            crate::concurrency::AbiValue::default()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -558,7 +590,7 @@ mod tests {
     #[test]
     fn capture_roots_release_after_consumption_error_and_close() {
         for mode in 0..4 {
-            let allocation = gc::ube_gc_allocate(8, 8, std::ptr::null(), 0);
+            let allocation = unsafe { gc::ube_gc_allocate(8, 8, std::ptr::null(), 0) };
             unsafe {
                 *allocation.object.cast::<i64>() = 42;
             }
@@ -626,19 +658,5 @@ mod tests {
         assert_ne!(exceptions::take_pending(), 0);
         assert!(take(source).is_err());
         assert!(take(current).is_err());
-    }
-}
-
-#[no_mangle]
-pub extern "C" fn ube_sequence_invalid_callback() -> i64 {
-    exceptions::set_pending(error("callback does not implement its declared signature"));
-    0
-}
-
-#[no_mangle]
-pub extern "C" fn ube_sequence_get_tagged(list: *mut collections::UbeList, index: i32) -> crate::concurrency::AbiValue {
-    match collections::get_tagged(list, index) {
-        Some(value) => value,
-        None => { ube_sequence_get(list,index); crate::concurrency::AbiValue::default() }
     }
 }

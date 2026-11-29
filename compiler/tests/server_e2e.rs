@@ -134,7 +134,7 @@ fn compiled_ube_server_stays_running_and_serves_http_requests() {
                 return (Request request) => Response.ok(message)
             }}
             start() {{
-                final server = Server()
+                final server = new Server()
                 final res = `Hello from Ube e2e!
 This is a captured multiline string.
 `
@@ -191,9 +191,16 @@ This is a captured multiline string.
     let function_response = String::from_utf8(send_request(
         address,
         "GET /func HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
-    )).unwrap();
-    assert!(function_response.starts_with("HTTP/1.1 200 OK\r\n"), "{function_response}");
-    assert!(function_response.ends_with("returned function"), "{function_response}");
+    ))
+    .unwrap();
+    assert!(
+        function_response.starts_with("HTTP/1.1 200 OK\r\n"),
+        "{function_response}"
+    );
+    assert!(
+        function_response.ends_with("returned function"),
+        "{function_response}"
+    );
     assert!(
         missing_route.starts_with("HTTP/1.1 404 Not Found\r\n"),
         "{missing_route}"
@@ -215,7 +222,7 @@ fn compiled_ube_server_serves_http2_and_reports_actual_protocol() {
         r#"
         class App {{
             start() {{
-                final server = Server()
+                final server = new Server()
                 server.enableHttp2()
                 server.get('/protocol', (Request request) => Response.ok('${{request.protocol()}} ${{request.isHttp3()}}'))
                 server.get('/stop', (Request request) => {{
@@ -318,7 +325,9 @@ fn session_http1(address: SocketAddr, path: &str, cookie: Option<&str>) -> Sessi
     SessionReply {
         status: head.split_whitespace().nth(1).unwrap().parse().unwrap(),
         body: body.into(),
-        location: head.lines().find_map(|line| line.strip_prefix("Location: ").map(str::to_owned)),
+        location: head
+            .lines()
+            .find_map(|line| line.strip_prefix("Location: ").map(str::to_owned)),
         cookie: head
             .lines()
             .find_map(|line| line.strip_prefix("Set-Cookie: ").map(str::to_owned)),
@@ -343,7 +352,7 @@ fn compiled_sessions_work_across_http1_and_http2() {
                 }} catch (GenericError err) {{ return 'expired handle' }}
             }}
             start() {{
-                final server = Server()
+                final server = new Server()
                 server.enableHttp2()
                 server.get('/get', (Request request) => Response.ok(this.readUser(request.session())))
                 server.get('/set', (Request request) => {{
@@ -533,7 +542,7 @@ fn compiled_oauth_redirect_pkce_callback_and_session_work() {
             }}
             start() {{
                 final client = OAuth2.create('https://provider.example/authorize', 'http://{token_address}/token', 'native-client', '', 'http://127.0.0.1:{port}/callback')
-                final server = Server()
+                final server = new Server()
                 server.enableHttp2()
                 server.get('/login', (Request request) => Response.redirect(client.authorize(request.session(), 'read')))
                 server.get('/callback', (Request request) => this.callback(client, request))
@@ -578,7 +587,7 @@ fn compiled_oauth_redirect_pkce_callback_and_session_work() {
         .collect::<std::collections::HashMap<_, _>>();
     assert_eq!(params["code_challenge_method"], "S256");
     assert_eq!(params["scope"], "read");
-    let mut callback = url::Url::parse(&format!("http://localhost/callback")).unwrap();
+    let mut callback = url::Url::parse("http://localhost/callback").unwrap();
     callback
         .query_pairs_mut()
         .append_pair("code", "native-code+&")
@@ -708,7 +717,7 @@ fn compiled_http3_server_serves_quic_with_shared_sessions_and_stops() {
     let source = format!(
         r#"
         class App {{ start() {{
-            final server = Server()
+            final server = new Server()
             server.tls('{cert}', '{key}')
             server.enableHttp2()
             server.enableHttp3(0)
@@ -900,7 +909,7 @@ fn compiled_http3_udp_bind_failure_is_catchable() {
     let port = occupied.local_addr().unwrap().port();
     let source = format!(
         r#"class App {{ start() {{
-        final server = Server()
+        final server = new Server()
         server.tls('{cert}', '{key}')
         server.enableHttp3({port})
         try {{ server.start(0) }} catch (GenericError err) {{ print('UDP occupied') }}
@@ -937,7 +946,7 @@ fn compiled_ube_server_receives_post_and_put_bodies() {
                 catch (GenericError error) {{ return Response.ok('invalid text') }}
             }}
             start() {{
-                final server = Server()
+                final server = new Server()
                 server.post('/echo', (Request request) => this.echo(request))
                 server.put('/echo', (Request request) => this.echo(request))
                 server.get('/calls', (Request request) => Response.ok('${{this._calls}}'))
@@ -1225,7 +1234,7 @@ fn compiled_multiplexed_body_server(
                 catch (GenericError error) {{ return Response.ok('invalid text') }}
             }}
             start() {{
-                final server = Server()
+                final server = new Server()
                 server.tls('{cert}', '{key}')
                 server.enableHttp2()
                 {enable_h3}
@@ -1687,7 +1696,7 @@ fn compiled_server_survives_caught_and_uncaught_currency_mismatches() {
                 catch (CurrencyMismatchError error) {{ return Response.ok('recovered: ${{error.message()}}') }}
             }}
             start() {{
-                final server = Server()
+                final server = new Server()
                 server.get('/caught-add', (Request request) => this.recover(false))
                 server.get('/caught-subtract', (Request request) => this.recover(true))
                 server.get('/uncaught-add', (Request request) => this.uncaught(false))
@@ -1783,17 +1792,26 @@ fn documented_transfer_example_uploads_reads_metadata_and_deletes() {
     let address = reservation.local_addr().unwrap();
     drop(reservation);
     let source = include_str!("../../examples/transfer_server/FileTransferApplication.ube")
-        .replace("server.start(8443)", &format!("server.start({})", address.port()));
+        .replace(
+            "server.start(8443)",
+            &format!("server.start({})", address.port()),
+        );
     let directory = TestDirectory::new();
     let binary = compile_ube_server(&source, directory.path());
-    let mut server = RunningServer(Command::new(binary)
-        .current_dir(directory.path())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn().unwrap());
+    let mut server = RunningServer(
+        Command::new(binary)
+            .current_dir(directory.path())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
     let deadline = Instant::now() + Duration::from_secs(10);
     while TcpStream::connect_timeout(&address, Duration::from_millis(100)).is_err() {
-        assert!(server.0.try_wait().unwrap().is_none(), "example exited during startup");
+        assert!(
+            server.0.try_wait().unwrap().is_none(),
+            "example exited during startup"
+        );
         assert!(Instant::now() < deadline, "example failed to start");
         thread::sleep(Duration::from_millis(20));
     }
@@ -1801,17 +1819,30 @@ fn documented_transfer_example_uploads_reads_metadata_and_deletes() {
         "POST /files/example.txt HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello");
     let uploaded = String::from_utf8(uploaded).unwrap();
     assert!(uploaded.starts_with("HTTP/1.1 200"), "{uploaded}");
-    let json: serde_json::Value = serde_json::from_str(uploaded.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    let json: serde_json::Value =
+        serde_json::from_str(uploaded.split("\r\n\r\n").nth(1).unwrap()).unwrap();
     assert_eq!(json["size"], 5);
     assert_eq!(json["success"], true);
-    let read = send_request(address, "GET /files/example.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let read = send_request(
+        address,
+        "GET /files/example.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    );
     assert!(read.ends_with(b"\r\n\r\nhello"));
-    let info = send_request(address, "GET /files/example.txt/info HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let info = send_request(
+        address,
+        "GET /files/example.txt/info HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    );
     assert!(String::from_utf8_lossy(&info).contains("\"size\":5"));
-    let removed = send_request(address, "DELETE /files/example.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let removed = send_request(
+        address,
+        "DELETE /files/example.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    );
     assert!(String::from_utf8_lossy(&removed).starts_with("HTTP/1.1 200"));
     assert!(!directory.path().join("uploads/example.txt").exists());
-    let missing = send_request(address, "GET /files/example.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let missing = send_request(
+        address,
+        "GET /files/example.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    );
     assert!(String::from_utf8_lossy(&missing).starts_with("HTTP/1.1 404"));
 }
 
@@ -1828,7 +1859,7 @@ fn ussr_components_serve_html_pages_and_htmx_fragments() {
                 return html`<li class="todo"><span>${title}</span><span>${completed then 'Done' else 'Pending'}</span><button hx-post="/toggle" hx-target="closest li" hx-swap="outerHTML">Toggle</button></li>`
             }
             start() {
-                final server = Server()
+                final server = new Server()
                 server.get('/', (Request request) => Response.ok(html`<!doctype html><html><body><ul>${this.row('<test>', false)}</ul></body></html>`))
                 server.post('/toggle', (Request request) => Response.ok(this.row('<test>', true)))
                 server.get('/plain', (Request request) => Response.ok('<b>plain</b>'))
@@ -1874,17 +1905,22 @@ fn ussr_components_serve_html_pages_and_htmx_fragments() {
 
 #[test]
 fn compiled_server_hosts_spa_and_preserves_api_and_asset_errors() {
-    let port = TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+    let port = TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
     let directory = TestDirectory::new();
     let public = directory.path().join("public");
     fs::create_dir(&public).unwrap();
     fs::write(public.join("index.html"), b"<h1>SPA</h1>").unwrap();
     fs::write(public.join("main.js"), b"export {};").unwrap();
     fs::write(public.join("icon.png"), [0u8, 255, 1]).unwrap();
-    let source = format!(r#"
+    let source = format!(
+        r#"
         class App {{
             start() {{
-                final server = Server()
+                final server = new Server()
                 server.serveStatic('public')
                 server.serveStatic('public', 'index.html')
                 server.get('/api/hello', (Request request) => Response.ok('hello'))
@@ -1893,21 +1929,33 @@ fn compiled_server_hosts_spa_and_preserves_api_and_asset_errors() {
                 server.start({port})
             }}
         }}
-    "#);
+    "#
+    );
     let binary = compile_ube_server(&source, directory.path());
-    let child = Command::new(binary).current_dir(directory.path())
-        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let child = Command::new(binary)
+        .current_dir(directory.path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
     let mut server = RunningServer(child);
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let deadline = Instant::now() + Duration::from_secs(5);
     while TcpStream::connect_timeout(&address, Duration::from_millis(100)).is_err() {
-        assert!(server.0.try_wait().unwrap().is_none(), "server exited during startup");
+        assert!(
+            server.0.try_wait().unwrap().is_none(),
+            "server exited during startup"
+        );
         assert!(Instant::now() < deadline, "server did not start");
         thread::sleep(Duration::from_millis(25));
     }
-    let request = |method: &str, path: &str| send_request(address, &format!(
-        "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
-    ));
+    let request = |method: &str, path: &str| {
+        send_request(
+            address,
+            &format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"),
+        )
+    };
     for path in ["/", "/dashboard", "/users/42?tab=settings", "/dashboard/"] {
         let response = request("GET", path);
         assert!(response.starts_with(b"HTTP/1.1 200"), "{path}");
@@ -1916,7 +1964,9 @@ fn compiled_server_hosts_spa_and_preserves_api_and_asset_errors() {
     assert!(request("GET", "/api/hello").ends_with(b"hello"));
     assert!(request("GET", "/override").ends_with(b"route"));
     let script = request("GET", "/main.js?v=1");
-    assert!(String::from_utf8_lossy(&script).contains("Content-Type: text/javascript; charset=utf-8"));
+    assert!(
+        String::from_utf8_lossy(&script).contains("Content-Type: text/javascript; charset=utf-8")
+    );
     assert!(script.ends_with(b"export {};"));
     assert!(request("GET", "/icon.png").ends_with(&[0, 255, 1]));
     for path in ["/main.js", "/dashboard"] {
@@ -1926,7 +1976,13 @@ fn compiled_server_hosts_spa_and_preserves_api_and_asset_errors() {
         let expected = if path == "/main.js" { 10 } else { 12 };
         assert!(String::from_utf8_lossy(&head).contains(&format!("Content-Length: {expected}\r\n")));
     }
-    for path in ["/api/missing", "/assets/missing", "/missing.js", "/%2e%2e/secret", "/submit"] {
+    for path in [
+        "/api/missing",
+        "/assets/missing",
+        "/missing.js",
+        "/%2e%2e/secret",
+        "/submit",
+    ] {
         assert!(request("GET", path).starts_with(b"HTTP/1.1 404"), "{path}");
     }
     assert!(request("POST", "/dashboard").starts_with(b"HTTP/1.1 404"));
@@ -1934,10 +1990,14 @@ fn compiled_server_hosts_spa_and_preserves_api_and_asset_errors() {
 
 #[test]
 fn static_hosting_rejects_invalid_arguments() {
-    for call in ["server.serveStatic()", "server.serveStatic(42)",
-        "server.serveStatic('public', true)", "server.serveStatic('public', 'index.html', 'extra')",
-        "Server.serveStatic('public')"] {
-        let source = format!("class App {{ start() {{ final server = Server() {call} }} }}");
+    for call in [
+        "server.serveStatic()",
+        "server.serveStatic(42)",
+        "server.serveStatic('public', true)",
+        "server.serveStatic('public', 'index.html', 'extra')",
+        "Server.serveStatic('public')",
+    ] {
+        let source = format!("class App {{ start() {{ final server = new Server() {call} }} }}");
         let mut parser = Parser::new(Lexer::new(&source));
         let program = parser.parse_program();
         assert!(parser.diagnostics.is_empty(), "{call}");

@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 fn result(instruction: &IrInstruction) -> Vec<(Register, Type)> {
     use IrInstruction::*;
     match instruction {
-        LoadStatic { dest, ty, .. } | Cast { dest, ty, .. } | Load { dest, ty, .. } => vec![(*dest, ty.clone())],
+        LoadStatic { dest, ty, .. } | Cast { dest, ty, .. } | Load { dest, ty, .. } => {
+            vec![(*dest, ty.clone())]
+        }
         GetField { dest, field_ty, .. } => vec![(*dest, field_ty.clone())],
         Binary {
             dest, result_ty, ..
@@ -33,7 +35,9 @@ fn result(instruction: &IrInstruction) -> Vec<(Register, Type)> {
 fn inputs(instruction: &IrInstruction) -> Vec<IrOperand> {
     use IrInstruction::*;
     match instruction {
-        StoreStatic { value, .. } | Cast { value, .. } | Store { val: value, .. } => vec![value.clone()],
+        StoreStatic { value, .. } | Cast { value, .. } | Store { val: value, .. } => {
+            vec![value.clone()]
+        }
         GetField {
             ptr, class_name, ..
         } => vec![IrOperand::Register(
@@ -199,7 +203,10 @@ impl TextualLlvmEmitter {
             offset += block.instructions.len();
         }
         let symbol = format!("__ube_poll_{}_{}", function.class_name, function.name);
-        let trace_name = self.emit_operand(&IrOperand::ConstantString(format!("{}.{}", function.class_name, function.name)));
+        let trace_name = self.emit_operand(&IrOperand::ConstantString(format!(
+            "{}.{}",
+            function.class_name, function.name
+        )));
         let mut output = format!("define internal i1 @{symbol}(i8* %frame) {{\nentry:\n  call void @ube_gc_frame_enter()\n  call void @ube_trace_enter(i8* {trace_name})\n  %pc = call i64 @ube_poll_pc(i8* %frame)\n  switch i64 %pc, label %invalid [\n");
         for index in 0..instructions.len() {
             output.push_str(&format!("    i64 {index}, label %state_{index}\n"));

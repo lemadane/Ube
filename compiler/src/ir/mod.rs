@@ -42,7 +42,7 @@ mod tests {
             }
             class App {
                 start() {
-                    final worker = Worker()
+                    final worker = new Worker()
                     final task = worker.compute(41)
                     final results = await Async.all([task, worker.compute(42)])
                     Console.printLine(results.length())
@@ -79,7 +79,7 @@ mod tests {
 
             class App {
                 void start() {
-                    final user = User(1000, 'Lem', 35)
+                    final user = new User(1000, 'Lem', 35)
                     user.birthday()
                 }
             }
@@ -94,7 +94,17 @@ mod tests {
         let mut builder = IrBuilder::new();
         let ir_program = builder.build_program(&program);
 
-        assert_eq!(ir_program.classes.iter().filter(|c| program.items.iter().any(|i| matches!(i, crate::parser::Item::Class(decl) if decl.name == c.name))).count(), 2);
+        assert_eq!(
+            ir_program
+                .classes
+                .iter()
+                .filter(|c| program
+                    .items
+                    .iter()
+                    .any(|i| matches!(i, crate::parser::Item::Class(decl) if decl.name == c.name)))
+                .count(),
+            2
+        );
         assert!(!ir_program.functions.is_empty());
     }
 

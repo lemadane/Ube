@@ -86,7 +86,7 @@ fn native_frame_keeps_locals_loops_branches_and_multiple_awaits() {
                 return sum
             }
             start() {
-                final inbox = (Channel of int)(3) final task = this.receive(inbox, 10)
+                final inbox = new (Channel of int)(3) final task = this.receive(inbox, 10)
                 final a = inbox.send(1).await() final b = inbox.send(-2).await() final c = inbox.send(3).await()
                 print(task.await())
             }
@@ -110,7 +110,7 @@ fn native_frame_cancellation_runs_yielding_finally_before_completion() {
                 finally { final sent = done.send(7).await() }
             }
             start() {
-                final ready = (Channel of int)(1) final blocked = (Channel of int)(1) final done = (Channel of int)(1)
+                final ready = new (Channel of int)(1) final blocked = new (Channel of int)(1) final done = new (Channel of int)(1)
                 final task = this.work(ready, blocked, done) final started = ready.receive().await()
                 final cancelled = task.cancel()
                 try { final value = task.await() } catch (Error error) { print(error.message()) }
@@ -131,7 +131,7 @@ fn blocking_calls_keep_the_legacy_backend() {
         r#"
         class App {
             async int work((Channel of int) inbox) { final value = inbox.receive().await() print(value) return value + 1 }
-            start() { final inbox = (Channel of int)(1) final task = this.work(inbox) final sent = inbox.send(41).await() print(task.await()) }
+            start() { final inbox = new (Channel of int)(1) final task = this.work(inbox) final sent = inbox.send(41).await() print(task.await()) }
         }
     "#,
     );
@@ -172,7 +172,7 @@ fn thousands_of_suspended_methods_use_bounded_worker_threads() {
                 return value + 1
             }
             start() {
-                final ready = (Channel of int)(2048) final gate = (Channel of int)(2048)
+                final ready = new (Channel of int)(2048) final gate = new (Channel of int)(2048)
                 final warm = this.work(ready, gate) final started = ready.receive().await()
                 final sent = gate.send(1).await() final warmed = warm.await()
                 print('warm') final begin = Console.readLine()
@@ -238,7 +238,7 @@ fn suspended_references_remain_rooted_and_are_released_on_completion() {
         r#"
         class Payload(int value)
         class App(var Payload? current = null) {
-            App setup() { return App(Payload(7)) }
+            App setup() { return new App(new Payload(7)) }
             async int work((Channel of int) ready, (Channel of int) gate) {
                 final saved = this._current
                 final sent = ready.send(1).await()
@@ -247,7 +247,7 @@ fn suspended_references_remain_rooted_and_are_released_on_completion() {
             }
             start() {
                 final holder = this.setup()
-                final ready = (Channel of int)(1) final gate = (Channel of int)(1)
+                final ready = new (Channel of int)(1) final gate = new (Channel of int)(1)
                 final task = holder.work(ready, gate) final started = ready.receive().await()
                 final before = GarbageCollector.objects()
                 holder.current(null) GarbageCollector.collect()
@@ -276,7 +276,7 @@ fn instruction_budget_allows_another_task_to_win_on_one_worker() {
             }
             async int quick((Channel of int) gate) { final started = gate.receive().await() return 7 }
             start() {
-                final ready = (Channel of int)(1) final slowGate = (Channel of int)(1) final fastGate = (Channel of int)(1)
+                final ready = new (Channel of int)(1) final slowGate = new (Channel of int)(1) final fastGate = new (Channel of int)(1)
                 final slow = this.spin(ready, slowGate) final started = ready.receive().await()
                 final quick = this.quick(fastGate) final winner = Async.race([slow, quick])
                 final startSlow = slowGate.send(1).await() final startFast = fastGate.send(1).await()
@@ -302,10 +302,10 @@ fn nullable_results_and_closed_channel_handlers_resume_correctly() {
                 try { return inbox.receive().await() } catch (Error error) { return -1 }
             }
             start() {
-                final inbox = (Channel of int?)(1)
+                final inbox = new (Channel of int?)(1)
                 final one = this.work(inbox) final sent = inbox.send(null).await() print(one.await())
                 final two = this.work(inbox) final zero = inbox.send(0).await() print(two.await())
-                final closed = (Channel of int)(1) closed.close() print(this.closed(closed).await())
+                final closed = new (Channel of int)(1) closed.close() print(this.closed(closed).await())
             }
         }
     "#,
@@ -330,7 +330,7 @@ fn logging_context_survives_suspension_without_leaking_to_main() {
             }
             start() {
                 Log.put('trace', 'parent')
-                final ready = (Channel of int)(1) final gate = (Channel of int)(1)
+                final ready = new (Channel of int)(1) final gate = new (Channel of int)(1)
                 final task = this.work(ready, gate) final started = ready.receive().await()
                 Log.put('trace', 'parent-changed') final released = gate.send(1).await()
                 print(task.await()) print(Log.get('trace'))
@@ -350,7 +350,7 @@ fn async_expression_uses_the_same_resumable_frame_for_captures() {
         r#"
         class App {
             start() {
-                final inbox = (Channel of int)(1)
+                final inbox = new (Channel of int)(1)
                 final task = Async.start(() => (inbox.receive().await()))
                 final sent = inbox.send(42).await()
                 print(task.await())
@@ -366,31 +366,47 @@ fn async_expression_uses_the_same_resumable_frame_for_captures() {
 
 #[test]
 fn async_trace_links_nested_submissions_awaits_and_legacy_callbacks() {
-    let program = Program::new(r#"
+    let program = Program::new(
+        r#"
     class App {
         async leaf((Channel of int) input) { final result=input.receive().await() }
         async middle((Channel of int) input) { this.leaf(input).await() }
         async legacyLeaf() { final exists=File.exists('/tmp') throw 'legacy failure' }
         async legacyMiddle() { this.legacyLeaf().await() }
         start() {
-            final input=(Channel of int)(1)
+            final input=new (Channel of int)(1)
             final task=this.middle(input)
             input.close()
             try { task.await() } catch(Error error) { print(error.stacktrace()) }
             print('NEXT')
             try { this.legacyMiddle().await() } catch(Error error) { print(error.stacktrace()) }
         }
-    }"#);
-    assert!(program.llvm.contains("define internal i1 @__ube_poll_App_leaf"));
-    assert!(!program.llvm.contains("define internal i1 @__ube_poll_App_legacyLeaf"));
-    let output=program.run();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let text=String::from_utf8_lossy(&output.stdout);
-    let (first,second)=text.split_once("NEXT\n").unwrap();
-    for (trace,leaf,parent) in [(first,"App.leaf","App.middle"),(second,"App.legacyLeaf","App.legacyMiddle")] {
-        assert!(trace.contains(leaf) && trace.contains(parent) && trace.contains("App.start"), "{trace}");
+    }"#,
+    );
+    assert!(program
+        .llvm
+        .contains("define internal i1 @__ube_poll_App_leaf"));
+    assert!(!program
+        .llvm
+        .contains("define internal i1 @__ube_poll_App_legacyLeaf"));
+    let output = program.run();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8_lossy(&output.stdout);
+    let (first, second) = text.split_once("NEXT\n").unwrap();
+    for (trace, leaf, parent) in [
+        (first, "App.leaf", "App.middle"),
+        (second, "App.legacyLeaf", "App.legacyMiddle"),
+    ] {
+        assert!(
+            trace.contains(leaf) && trace.contains(parent) && trace.contains("App.start"),
+            "{trace}"
+        );
         assert!(trace.contains("--- spawned at ---"), "{trace}");
-        assert!(trace.matches("--- awaited at ---").count()>=2, "{trace}");
+        assert!(trace.matches("--- awaited at ---").count() >= 2, "{trace}");
     }
     assert!(!second.contains("App.middle"), "{second}");
     assert!(!second.contains("App.leaf"), "{second}");
@@ -398,7 +414,8 @@ fn async_trace_links_nested_submissions_awaits_and_legacy_callbacks() {
 
 #[test]
 fn async_trace_repeated_awaits_keep_separate_locations_and_rethrow_identity() {
-    let program=Program::new(r#"class App {
+    let program = Program::new(
+        r#"class App {
         async leaf() { throw 'shared failure' }
         start() {
             final task=this.leaf()
@@ -410,22 +427,28 @@ fn async_trace_repeated_awaits_keep_separate_locations_and_rethrow_identity() {
                 try { throw error } catch(Error again) { print(trace==again.stacktrace()) }
             }
         }
-    }"#);
-    let output=program.run();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let text=String::from_utf8_lossy(&output.stdout);
-    let (first,second)=text.split_once("NEXT\n").unwrap();
+    }"#,
+    );
+    let output = program.run();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8_lossy(&output.stdout);
+    let (first, second) = text.split_once("NEXT\n").unwrap();
     assert!(first.contains("App.start (7:"), "{first}");
     assert!(second.contains("App.start (9:"), "{second}");
     assert!(!second.contains("App.start (7:"), "{second}");
-    assert_eq!(first.matches("--- awaited at ---").count(),1,"{first}");
-    assert_eq!(second.matches("--- awaited at ---").count(),1,"{second}");
-    assert!(second.ends_with("true\n"),"{second}");
+    assert_eq!(first.matches("--- awaited at ---").count(), 1, "{first}");
+    assert_eq!(second.matches("--- awaited at ---").count(), 1, "{second}");
+    assert!(second.ends_with("true\n"), "{second}");
 }
 
 #[test]
 fn unhandled_async_chain_reports_leaf_submission_and_each_awaiter_in_order() {
-    let program = Program::new(r#"
+    let program = Program::new(
+        r#"
     class App {
         finished() { return }
         async leaf((Channel of int) started, (Channel of int) blocked) {
@@ -437,19 +460,25 @@ fn unhandled_async_chain_reports_leaf_submission_and_each_awaiter_in_order() {
         }
         start() {
             this.finished()
-            final started=(Channel of int)(1)
-            final blocked=(Channel of int)(1)
+            final started=new (Channel of int)(1)
+            final blocked=new (Channel of int)(1)
             final task=this.relay(started, blocked)
             started.receive().await()
             blocked.close()
             task.await()
         }
-    }"#);
-    assert!(program.llvm.contains("define internal i1 @__ube_poll_App_leaf"));
+    }"#,
+    );
+    assert!(program
+        .llvm
+        .contains("define internal i1 @__ube_poll_App_leaf"));
     let output = program.run();
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("unhandled exception GenericError: channel is closed"), "{stderr}");
+    assert!(
+        stderr.contains("unhandled exception GenericError: channel is closed"),
+        "{stderr}"
+    );
     let sections: Vec<_> = stderr.split("--- awaited at ---").collect();
     assert_eq!(sections.len(), 3, "{stderr}");
     let origin = sections[0];
@@ -462,7 +491,10 @@ fn unhandled_async_chain_reports_leaf_submission_and_each_awaiter_in_order() {
     assert!(sections[2].contains("at App.start ("), "{stderr}");
     assert!(!sections[2].contains("at App.relay"), "{stderr}");
     assert!(!stderr.contains("App.finished"), "{stderr}");
-    for line in stderr.lines().filter(|line| line.trim_start().starts_with("at App.")) {
+    for line in stderr
+        .lines()
+        .filter(|line| line.trim_start().starts_with("at App."))
+    {
         let location = line.split_once('(').unwrap().1.trim_end_matches(')');
         let (line, column) = location.split_once(':').unwrap();
         assert!(line.parse::<usize>().unwrap() > 0);

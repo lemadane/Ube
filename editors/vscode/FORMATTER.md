@@ -30,7 +30,7 @@ For example:
 ```ube
 class App {
     start() {
-        final server = Server()
+        final server = new Server()
         server.get(
           '/',
           (Request request) => Response.ok(

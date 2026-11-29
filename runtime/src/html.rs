@@ -23,8 +23,11 @@ fn allowed_url(value: &str) -> bool {
     }
 }
 
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
 #[no_mangle]
-pub extern "C" fn ube_html_escape(value: *const c_char, context: i32) -> *const c_char {
+pub unsafe extern "C" fn ube_html_escape(value: *const c_char, context: i32) -> *const c_char {
     let value = if value.is_null() {
         ""
     } else {

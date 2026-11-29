@@ -2067,4 +2067,4 @@ Traits are structurally open to compatible classes in the compiled application b
 
 ### Explicit construction
 
-Use `new Invoice('INV-001')` to distinguish construction from a method call. The shorter `Invoice('INV-001')` form still works. Both forms use the same constructor checks and defaults; traits and factory-only runtime handles cannot be constructed directly. `new` is reserved for construction.
+Construction requires `new`, for example `new Invoice('INV-001')` or `new (Box of int)(42)`. Bare constructor calls such as `Invoice('INV-001')` are rejected. Constructor checks and defaults apply as usual; traits and factory-only runtime handles cannot be constructed directly. Function calls and static factories such as `SQL.open(...)` do not use `new`.

@@ -51,7 +51,7 @@ with the existing SQL result getters, by index or `columnIndex(name)`.
 | `close()` | `void` | Releases this builder; repeated close is safe. |
 
 `SQLQuery` can appear in method parameters and return types. Create it through a
-connection or transaction; `SQLQuery()` is not a constructor.
+connection or transaction; `new SQLQuery()` is not a constructor.
 
 `where` accepts `int`, `long`, `decimal`, `bool`, and `string` values; `byte`
 widens to `int`. Supported operators are `=`, `!=`, `<>`, `<`, `<=`, `>`, `>=`,

@@ -3,8 +3,8 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use ube_compiler::parser::ast::Item;
 use ube_compiler::diagnostics::DiagnosticLevel;
+use ube_compiler::parser::ast::Item;
 use ube_compiler::{DiagnosticEmitter, IrBuilder, Lexer, Parser, TextualLlvmEmitter, TypeChecker};
 
 fn discover(path: &Path, explicit: bool, files: &mut Vec<PathBuf>) -> Result<(), String> {
@@ -117,7 +117,11 @@ pub fn run(args: &[String]) -> i32 {
                     format!(
                         "{} {}.{name}()",
                         if asynchronous { "await" } else { "" },
-                        if is_static { class.name.as_str() } else { "subject" }
+                        if is_static {
+                            class.name.as_str()
+                        } else {
+                            "subject"
+                        }
                     )
                 };
                 let before = hooks
@@ -137,7 +141,7 @@ pub fn run(args: &[String]) -> i32 {
                     format!("try {{ {before}\n{invocation} }} finally {{ {after} }}")
                 };
                 let generated = format!(
-                    "{}\nclass UbeTestRunner {{ start() {{ final subject = {}()\n{body}\n}} }}",
+                    "{}\nclass UbeTestRunner {{ start() {{ final subject = new {}()\n{body}\n}} }}",
                     loaded.source, class.name
                 );
                 let mut parser = Parser::new(Lexer::new(&generated));
@@ -147,7 +151,9 @@ pub fn run(args: &[String]) -> i32 {
                 DiagnosticEmitter::emit(&parser.diagnostics, &generated);
                 for diagnostic in &checker.diagnostics {
                     if diagnostic.level == DiagnosticLevel::Warning {
-                        if emitted_warnings.contains(diagnostic) { continue; }
+                        if emitted_warnings.contains(diagnostic) {
+                            continue;
+                        }
                         emitted_warnings.push(diagnostic.clone());
                     }
                     DiagnosticEmitter::emit(std::slice::from_ref(diagnostic), &generated);
@@ -166,8 +172,12 @@ pub fn run(args: &[String]) -> i32 {
                     continue;
                 }
                 let llvm = TextualLlvmEmitter::new().emit_program(&ir);
-                if super::run_llvm_timeout(&llvm, Some(Duration::from_millis(timeout)), Some(&file), &[])
-                    == 0
+                if super::run_llvm_timeout(
+                    &llvm,
+                    Some(Duration::from_millis(timeout)),
+                    Some(&file),
+                    &[],
+                ) == 0
                 {
                     println!("PASS {label}");
                     passed += 1;

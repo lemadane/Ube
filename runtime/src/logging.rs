@@ -20,8 +20,11 @@ fn parse_level(level: &str) -> Option<u8> {
         _ => None,
     }
 }
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
 #[no_mangle]
-pub extern "C" fn ube_log_set_level(level: *const c_char) {
+pub unsafe extern "C" fn ube_log_set_level(level: *const c_char) {
     let level = if level.is_null() {
         None
     } else {
@@ -77,8 +80,11 @@ pub extern "C" fn ube_output_f64(mode: i32, value: f64) {
 pub extern "C" fn ube_output_bool(mode: i32, value: bool) {
     output(mode, value);
 }
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
 #[no_mangle]
-pub extern "C" fn ube_output_str(mode: i32, value: *const c_char) {
+pub unsafe extern "C" fn ube_output_str(mode: i32, value: *const c_char) {
     if value.is_null() {
         output(mode, "null");
         return;
@@ -294,26 +300,45 @@ mod context_tests {
 fn read_console(input: &mut impl BufRead, line: bool) -> io::Result<Option<String>> {
     let mut bytes = Vec::new();
     if line {
-        if input.read_until(b'\n', &mut bytes)? == 0 { return Ok(None); }
+        if input.read_until(b'\n', &mut bytes)? == 0 {
+            return Ok(None);
+        }
         if bytes.last() == Some(&b'\n') {
             bytes.pop();
-            if bytes.last() == Some(&b'\r') { bytes.pop(); }
+            if bytes.last() == Some(&b'\r') {
+                bytes.pop();
+            }
         }
     } else {
         let mut first = [0u8];
-        if input.read(&mut first)? == 0 { return Ok(None); }
+        if input.read(&mut first)? == 0 {
+            return Ok(None);
+        }
         let size = match first[0] {
-            0..=0x7f => 1, 0xc2..=0xdf => 2, 0xe0..=0xef => 3, 0xf0..=0xf4 => 4,
-            _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid UTF-8 input")),
+            0..=0x7f => 1,
+            0xc2..=0xdf => 2,
+            0xe0..=0xef => 3,
+            0xf0..=0xf4 => 4,
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Invalid UTF-8 input",
+                ))
+            }
         };
         bytes.resize(size, 0);
         bytes[0] = first[0];
         input.read_exact(&mut bytes[1..])?;
     }
     if bytes.contains(&0) {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "Console input contains a null byte"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Console input contains a null byte",
+        ));
     }
-    String::from_utf8(bytes).map(Some).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 fn console_input(line: bool) -> *mut c_char {
     match read_console(&mut io::stdin().lock(), line) {
@@ -329,15 +354,21 @@ fn console_input(line: bool) -> *mut c_char {
         }
         Ok(None) => std::ptr::null_mut(),
         Err(error) => {
-            crate::exceptions::set_pending(crate::exceptions::generic(format!("Console input failed: {error}")));
+            crate::exceptions::set_pending(crate::exceptions::generic(format!(
+                "Console input failed: {error}"
+            )));
             std::ptr::null_mut()
         }
     }
 }
 #[no_mangle]
-pub extern "C" fn ube_console_read() -> *mut c_char { console_input(false) }
+pub extern "C" fn ube_console_read() -> *mut c_char {
+    console_input(false)
+}
 #[no_mangle]
-pub extern "C" fn ube_console_read_line() -> *mut c_char { console_input(true) }
+pub extern "C" fn ube_console_read_line() -> *mut c_char {
+    console_input(true)
+}
 
 #[cfg(test)]
 mod console_input_tests {
@@ -345,7 +376,10 @@ mod console_input_tests {
     #[test]
     fn mixed_reads_preserve_unicode_lines_and_eof() {
         let mut input = io::Cursor::new("🍠hello\r\n\nlast".as_bytes());
-        assert_eq!(read_console(&mut input, false).unwrap().as_deref(), Some("🍠"));
+        assert_eq!(
+            read_console(&mut input, false).unwrap().as_deref(),
+            Some("🍠")
+        );
         for expected in [Some("hello"), Some(""), Some("last"), None] {
             assert_eq!(read_console(&mut input, true).unwrap().as_deref(), expected);
         }

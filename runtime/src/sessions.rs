@@ -237,6 +237,30 @@ pub(crate) fn cleanup() {
     registry().lock().unwrap().handles.clear();
 }
 
+// Bind OAuth transactions to the server-owned session identity, never a value
+// supplied through application session keys. Rotation invalidates pending flows.
+pub(crate) fn identity(handle: *mut c_void, create: bool) -> Result<String> {
+    let mut registry = registry().lock().unwrap();
+    let active = registry
+        .handles
+        .get_mut(&(handle as usize))
+        .ok_or("session request has finished")?;
+    let store = active.store.clone();
+    let mut state = store.lock().unwrap();
+    state
+        .entries
+        .retain(|_, entry| entry.expires > Instant::now());
+    if create {
+        ensure(active, &mut state)?;
+    }
+    let id = active
+        .id
+        .as_ref()
+        .filter(|id| state.entries.contains_key(*id))
+        .ok_or("OAuth callback requires the original active session")?;
+    Ok(id.clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -348,28 +372,4 @@ mod tests {
         assert!(store.lock().unwrap().entries.is_empty());
         assert!(finish(handle, false).is_none());
     }
-}
-
-// Bind OAuth transactions to the server-owned session identity, never a value
-// supplied through application session keys. Rotation invalidates pending flows.
-pub(crate) fn identity(handle: *mut c_void, create: bool) -> Result<String> {
-    let mut registry = registry().lock().unwrap();
-    let active = registry
-        .handles
-        .get_mut(&(handle as usize))
-        .ok_or("session request has finished")?;
-    let store = active.store.clone();
-    let mut state = store.lock().unwrap();
-    state
-        .entries
-        .retain(|_, entry| entry.expires > Instant::now());
-    if create {
-        ensure(active, &mut state)?;
-    }
-    let id = active
-        .id
-        .as_ref()
-        .filter(|id| state.entries.contains_key(*id))
-        .ok_or("OAuth callback requires the original active session")?;
-    Ok(id.clone())
 }

@@ -2,6 +2,8 @@ use super::ast::*;
 use crate::diagnostics::{Diagnostic, Span};
 use crate::lexer::{Lexer, Token, TokenKind};
 
+type LoopHeader = (Option<String>, Option<String>, Option<Expr>);
+
 #[derive(PartialEq, PartialOrd, Clone, Copy)]
 pub enum Precedence {
     None,
@@ -198,7 +200,8 @@ impl<'a> Parser<'a> {
         let type_params = self.parse_type_parameters()?;
 
         // `permit` is contextual so existing variables and methods can keep that name.
-        let permits = if matches!(&self.current_token.kind, TokenKind::Identifier(name) if name == "permit") {
+        let permits = if matches!(&self.current_token.kind, TokenKind::Identifier(name) if name == "permit")
+        {
             self.advance();
             let mut names = Vec::new();
             loop {
@@ -211,7 +214,9 @@ impl<'a> Parser<'a> {
                 };
                 names.push(name);
                 self.advance();
-                if !self.match_token(&TokenKind::Comma) { break; }
+                if !self.match_token(&TokenKind::Comma) {
+                    break;
+                }
             }
             Some(names)
         } else {
@@ -222,7 +227,9 @@ impl<'a> Parser<'a> {
         self.in_trait = true;
         while !self.check(&TokenKind::CloseBrace) && !self.check(&TokenKind::Eof) {
             let method = self.parse_method_decl();
-            if method.is_err() { self.in_trait = false; }
+            if method.is_err() {
+                self.in_trait = false;
+            }
             methods.push(method?);
         }
         self.in_trait = false;
@@ -308,7 +315,8 @@ impl<'a> Parser<'a> {
                 if self.check(&TokenKind::Case) {
                     cases.push(self.parse_case_decl()?);
                 } else if self.check(&TokenKind::Static)
-                    && matches!(self.peek_token.kind, TokenKind::Var | TokenKind::Final) {
+                    && matches!(self.peek_token.kind, TokenKind::Var | TokenKind::Final)
+                {
                     static_fields.push(self.parse_static_field()?);
                 } else {
                     methods.push(self.parse_method_decl()?);
@@ -323,8 +331,8 @@ impl<'a> Parser<'a> {
                 return Err(());
             }
             Ok(ClassDecl {
-            is_union: !cases.is_empty(),
-            type_params,
+                is_union: !cases.is_empty(),
+                type_params,
                 name: class_name,
                 primary_params,
                 static_fields,
@@ -334,8 +342,8 @@ impl<'a> Parser<'a> {
             })
         } else {
             Ok(ClassDecl {
-            is_union: !cases.is_empty(),
-            type_params,
+                is_union: !cases.is_empty(),
+                type_params,
                 name: class_name,
                 primary_params,
                 static_fields,
@@ -406,25 +414,41 @@ impl<'a> Parser<'a> {
     fn parse_static_field(&mut self) -> Result<StaticFieldDecl, ()> {
         let start = self.expect(&TokenKind::Static, "static")?.span;
         let is_mutable = self.match_token(&TokenKind::Var);
-        if !is_mutable { self.expect(&TokenKind::Final, "var or final")?; }
+        if !is_mutable {
+            self.expect(&TokenKind::Final, "var or final")?;
+        }
         let type_spec = self.parse_type_spec()?;
         let token = self.current_token.clone();
         let TokenKind::Identifier(name) = token.kind else {
-            self.diagnostics.push(Diagnostic::error("Expected static field name", Some(token.span)));
+            self.diagnostics.push(Diagnostic::error(
+                "Expected static field name",
+                Some(token.span),
+            ));
             return Err(());
         };
         self.advance();
         let initializer = if self.match_token(&TokenKind::Equal) {
             Some(self.parse_expr(Precedence::None)?)
-        } else { None };
-        Ok(StaticFieldDecl { name, type_spec, is_mutable, initializer, span: start })
+        } else {
+            None
+        };
+        Ok(StaticFieldDecl {
+            name,
+            type_spec,
+            is_mutable,
+            initializer,
+            span: start,
+        })
     }
 
     fn parse_method_decl(&mut self) -> Result<MethodDecl, ()> {
         let start_span = self.current_token.span;
         let is_static = self.match_token(&TokenKind::Static);
         if is_static && self.in_trait {
-            self.diagnostics.push(Diagnostic::error("Traits declare instance methods; static methods belong to classes", Some(start_span)));
+            self.diagnostics.push(Diagnostic::error(
+                "Traits declare instance methods; static methods belong to classes",
+                Some(start_span),
+            ));
             return Err(());
         }
         let is_async = self.match_token(&TokenKind::Async);
@@ -445,7 +469,10 @@ impl<'a> Parser<'a> {
             _ => {
                 let ret_type = self.parse_type_spec()?;
                 let mname = match self.current_token.kind.clone() {
-                    TokenKind::Use => { self.advance(); "use".into() }
+                    TokenKind::Use => {
+                        self.advance();
+                        "use".into()
+                    }
                     TokenKind::Identifier(name) => {
                         self.advance();
                         name
@@ -517,23 +544,32 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_type_parameters(&mut self) -> Result<Vec<TypeParameter>, ()> {
-        if !self.match_token(&TokenKind::Less) { return Ok(vec![]); }
+        if !self.match_token(&TokenKind::Less) {
+            return Ok(vec![]);
+        }
         let mut result: Vec<TypeParameter> = vec![];
         loop {
             let name = self.expect_identifier()?;
             if result.iter().any(|p| p.name == name) {
-                self.diagnostics.push(Diagnostic::error("Duplicate type parameter", Some(self.current_token.span)));
+                self.diagnostics.push(Diagnostic::error(
+                    "Duplicate type parameter",
+                    Some(self.current_token.span),
+                ));
                 return Err(());
             }
             let mut bounds = vec![];
             if self.match_token(&TokenKind::Colon) {
                 loop {
                     bounds.push(self.parse_type_spec()?);
-                    if !self.match_token(&TokenKind::Plus) { break; }
+                    if !self.match_token(&TokenKind::Plus) {
+                        break;
+                    }
                 }
             }
             result.push(TypeParameter { name, bounds });
-            if !self.match_token(&TokenKind::Comma) { break; }
+            if !self.match_token(&TokenKind::Comma) {
+                break;
+            }
         }
         self.expect(&TokenKind::Greater, "> after type parameters")?;
         Ok(result)
@@ -541,16 +577,22 @@ impl<'a> Parser<'a> {
 
     fn parse_type_arguments(&mut self) -> Result<Vec<TypeSpec>, ()> {
         let mut result = vec![self.parse_type_spec()?];
-        while self.match_token(&TokenKind::Comma) { result.push(self.parse_type_spec()?); }
+        while self.match_token(&TokenKind::Comma) {
+            result.push(self.parse_type_spec()?);
+        }
         self.expect(&TokenKind::Greater, "> after type arguments")?;
         Ok(result)
     }
 
     fn parse_type_spec(&mut self) -> Result<TypeSpec, ()> {
         let first = self.parse_type_atom()?;
-        if !self.match_token(&TokenKind::Pipe) { return Ok(first); }
+        if !self.match_token(&TokenKind::Pipe) {
+            return Ok(first);
+        }
         let mut members = vec![first, self.parse_type_atom()?];
-        while self.match_token(&TokenKind::Pipe) { members.push(self.parse_type_atom()?); }
+        while self.match_token(&TokenKind::Pipe) {
+            members.push(self.parse_type_atom()?);
+        }
         Ok(TypeSpec::Union(members))
     }
 
@@ -568,27 +610,45 @@ impl<'a> Parser<'a> {
                     return Err(());
                 }
                 if name == "Task" {
-                    self.diagnostics.push(Diagnostic::error("Task has been renamed to Async; use (Async of T)", Some(self.current_token.span)));
+                    self.diagnostics.push(Diagnostic::error(
+                        "Task has been renamed to Async; use (Async of T)",
+                        Some(self.current_token.span),
+                    ));
                     return Err(());
                 }
                 self.advance(); // contextual `of`
                 let mut types = vec![self.parse_type_spec()?];
                 if name == "Map" {
-                    self.expect(&TokenKind::Colon, ": between Map key and value types; use (Map of Key:Value)")?;
+                    self.expect(
+                        &TokenKind::Colon,
+                        ": between Map key and value types; use (Map of Key:Value)",
+                    )?;
                     types.push(self.parse_type_spec()?);
                 } else {
-                    while self.match_token(&TokenKind::Comma) { types.push(self.parse_type_spec()?); }
+                    while self.match_token(&TokenKind::Comma) {
+                        types.push(self.parse_type_spec()?);
+                    }
                 }
-                if types.len() == 1 { TypeSpec::Generic(name, Box::new(types.remove(0))) }
-                else { TypeSpec::Applied(name, types) }
+                if types.len() == 1 {
+                    TypeSpec::Generic(name, Box::new(types.remove(0)))
+                } else {
+                    TypeSpec::Applied(name, types)
+                }
             } else {
                 self.parse_type_spec()?
             };
             self.expect(&TokenKind::CloseParen, ") after type")?;
-            return Ok(if self.match_token(&TokenKind::Question) { TypeSpec::Nullable(Box::new(ty)) } else { ty });
+            return Ok(if self.match_token(&TokenKind::Question) {
+                TypeSpec::Nullable(Box::new(ty))
+            } else {
+                ty
+            });
         }
         if matches!(&self.current_token.kind, TokenKind::Identifier(name) if name == "Task") {
-            self.diagnostics.push(Diagnostic::error("Task has been renamed to Async; use (Async of T)", Some(self.current_token.span)));
+            self.diagnostics.push(Diagnostic::error(
+                "Task has been renamed to Async; use (Async of T)",
+                Some(self.current_token.span),
+            ));
             return Err(());
         }
         if matches!(&self.current_token.kind, TokenKind::Identifier(name) if name == "Func") {
@@ -599,11 +659,16 @@ impl<'a> Parser<'a> {
                 loop {
                     let param = self.parse_type_spec()?;
                     if matches!(&param, TypeSpec::Class(name) if name == "void") {
-                        self.diagnostics.push(Diagnostic::error("Func parameters cannot have type void", Some(self.current_token.span)));
+                        self.diagnostics.push(Diagnostic::error(
+                            "Func parameters cannot have type void",
+                            Some(self.current_token.span),
+                        ));
                         return Err(());
                     }
                     params.push(param);
-                    if !self.match_token(&TokenKind::Comma) { break; }
+                    if !self.match_token(&TokenKind::Comma) {
+                        break;
+                    }
                 }
             }
             self.expect(&TokenKind::CloseParen, ")")?;
@@ -631,7 +696,7 @@ impl<'a> Parser<'a> {
                     return Err(());
                 }
                 TypeSpec::Class(name)
-            },
+            }
             _ => {
                 self.diagnostics.push(Diagnostic::error(
                     format!("Expected type specifier, found {:?}", tok.kind),
@@ -779,18 +844,38 @@ impl<'a> Parser<'a> {
                 let expr = self.parse_expr(Precedence::None)?;
                 self.expect(&TokenKind::CloseParen, ")")?;
                 Some(expr)
-            } else { None };
+            } else {
+                None
+            };
             let handler_body = self.parse_exception_body()?;
-            catches.push(CatchClause { type_name, variable, condition, body: handler_body, span });
+            catches.push(CatchClause {
+                type_name,
+                variable,
+                condition,
+                body: handler_body,
+                span,
+            });
         }
         let finally_body = if self.match_token(&TokenKind::Finally) {
             Some(self.parse_exception_body()?)
-        } else { None };
+        } else {
+            None
+        };
         if catches.is_empty() && finally_body.is_none() {
-            self.diagnostics.push(Diagnostic::error("try requires catch or finally", Some(start)));
+            self.diagnostics.push(Diagnostic::error(
+                "try requires catch or finally",
+                Some(start),
+            ));
             return Err(());
         }
-        Ok(Stmt { kind: StmtKind::Try { body, catches, finally_body }, span: Span::combine(start, self.current_token.span) })
+        Ok(Stmt {
+            kind: StmtKind::Try {
+                body,
+                catches,
+                finally_body,
+            },
+            span: Span::combine(start, self.current_token.span),
+        })
     }
 
     fn parse_exception_identifier(&mut self) -> Result<String, ()> {
@@ -798,7 +883,10 @@ impl<'a> Parser<'a> {
             self.advance();
             Ok(name)
         } else {
-            self.diagnostics.push(Diagnostic::error("Expected a catch type and variable: catch Error err", Some(self.current_token.span)));
+            self.diagnostics.push(Diagnostic::error(
+                "Expected a catch type and variable: catch Error err",
+                Some(self.current_token.span),
+            ));
             Err(())
         }
     }
@@ -894,7 +982,9 @@ impl<'a> Parser<'a> {
     // `of` is contextual: a generic type target begins a new expression,
     // even when it follows a call on the preceding line.
     fn is_generic_type_expression_start(&self) -> bool {
-        if !self.check(&TokenKind::OpenParen) { return false; }
+        if !self.check(&TokenKind::OpenParen) {
+            return false;
+        }
         let mut probe = self.clone();
         probe.advance();
         matches!(&probe.current_token.kind, TokenKind::Identifier(_))
@@ -902,9 +992,12 @@ impl<'a> Parser<'a> {
     }
 
     fn is_typed_decl_start(&self) -> bool {
-        if !self.is_type_specifier(&self.current_token.kind) && !self.check(&TokenKind::OpenParen) { return false; }
+        if !self.is_type_specifier(&self.current_token.kind) && !self.check(&TokenKind::OpenParen) {
+            return false;
+        }
         let mut probe = self.clone();
-        probe.parse_type_spec().is_ok() && matches!(probe.current_token.kind, TokenKind::Identifier(_))
+        probe.parse_type_spec().is_ok()
+            && matches!(probe.current_token.kind, TokenKind::Identifier(_))
     }
 
     fn parse_parenthesized_function_decl(&mut self) -> Result<Stmt, ()> {
@@ -1031,7 +1124,10 @@ impl<'a> Parser<'a> {
             self.advance();
             Ok(name)
         } else {
-            self.diagnostics.push(Diagnostic::error("Expected a loop variable", Some(self.current_token.span)));
+            self.diagnostics.push(Diagnostic::error(
+                "Expected a loop variable",
+                Some(self.current_token.span),
+            ));
             Err(())
         }
     }
@@ -1041,12 +1137,15 @@ impl<'a> Parser<'a> {
             self.advance();
             Ok(())
         } else {
-            self.diagnostics.push(Diagnostic::error(format!("Expected '{word}' in range loop"), Some(self.current_token.span)));
+            self.diagnostics.push(Diagnostic::error(
+                format!("Expected '{word}' in range loop"),
+                Some(self.current_token.span),
+            ));
             Err(())
         }
     }
 
-    fn parse_loop_header(&mut self, keyword: TokenKind) -> Result<(Option<String>, Option<String>, Option<Expr>), ()> {
+    fn parse_loop_header(&mut self, keyword: TokenKind) -> Result<LoopHeader, ()> {
         if keyword == TokenKind::For {
             let parenthesized = self.match_token(&TokenKind::OpenParen);
             let variable = self.expect_identifier()?;
@@ -1059,7 +1158,10 @@ impl<'a> Parser<'a> {
                 self.expect_contextual("by")?;
                 self.parse_expr(Precedence::None)?
             } else {
-                Expr { kind: ExprKind::IntLiteral(1), span: end.span }
+                Expr {
+                    kind: ExprKind::IntLiteral(1),
+                    span: end.span,
+                }
             };
             let end_span = if parenthesized {
                 self.expect(&TokenKind::CloseParen, ")")?.span
@@ -1067,7 +1169,11 @@ impl<'a> Parser<'a> {
                 step.span
             };
             let iterable = Expr {
-                kind: ExprKind::RangeIterator { start: Box::new(start), end: Box::new(end), step: Box::new(step) },
+                kind: ExprKind::RangeIterator {
+                    start: Box::new(start),
+                    end: Box::new(end),
+                    step: Box::new(step),
+                },
                 span: Span::combine(span, end_span),
             };
             Ok((Some(variable), None, Some(iterable)))
@@ -1161,6 +1267,10 @@ impl<'a> Parser<'a> {
         })
     }
 
+    #[expect(
+        clippy::result_unit_err,
+        reason = "Detailed failures are accumulated in Parser::diagnostics; the result signals recovery"
+    )]
     pub fn parse_expr(&mut self, prec: Precedence) -> Result<Expr, ()> {
         let mut left = self.parse_prefix()?;
 
@@ -1173,14 +1283,25 @@ impl<'a> Parser<'a> {
             {
                 break;
             }
-            if self.check(&TokenKind::Less) && matches!(&left.kind, ExprKind::MemberAccess { .. } | ExprKind::Identifier(_)) {
+            if self.check(&TokenKind::Less)
+                && matches!(
+                    &left.kind,
+                    ExprKind::MemberAccess { .. } | ExprKind::Identifier(_)
+                )
+            {
                 let mut probe = self.clone();
                 probe.advance();
                 if let Ok(types) = probe.parse_type_arguments() {
                     if probe.check(&TokenKind::OpenParen) {
                         *self = probe;
                         let span = left.span;
-                        left = Expr { span, kind: ExprKind::TypeApply { target: Box::new(left), types } };
+                        left = Expr {
+                            span,
+                            kind: ExprKind::TypeApply {
+                                target: Box::new(left),
+                                types,
+                            },
+                        };
                         continue;
                     }
                 }
@@ -1206,9 +1327,16 @@ impl<'a> Parser<'a> {
                 };
                 if let Some((name, types)) = application {
                     *self = probe;
-                    return Ok(Expr { span: tok.span, kind: ExprKind::TypeApply {
-                        target: Box::new(Expr { span: tok.span, kind: ExprKind::Identifier(name) }), types,
-                    }});
+                    return Ok(Expr {
+                        span: tok.span,
+                        kind: ExprKind::TypeApply {
+                            target: Box::new(Expr {
+                                span: tok.span,
+                                kind: ExprKind::Identifier(name),
+                            }),
+                            types,
+                        },
+                    });
                 }
             }
         }
@@ -1218,31 +1346,50 @@ impl<'a> Parser<'a> {
             TokenKind::New => {
                 if self.check(&TokenKind::OpenParen) {
                     let target = self.parse_prefix()?;
-                    if !matches!(target.kind, ExprKind::TypeApply { .. }) {
-                        self.diagnostics.push(Diagnostic::error("Expected a generic type after 'new'", Some(tok.span)));
+                    let ExprKind::TypeApply { target, types } = target.kind else {
+                        self.diagnostics.push(Diagnostic::error(
+                            "Expected a generic type after 'new'",
+                            Some(tok.span),
+                        ));
                         return Err(());
-                    }
+                    };
+                    let ExprKind::Identifier(name) = target.kind else {
+                        return Err(());
+                    };
                     if !self.check(&TokenKind::OpenParen) {
-                        self.diagnostics.push(Diagnostic::error("Expected constructor arguments after type", Some(self.current_token.span)));
+                        self.diagnostics.push(Diagnostic::error(
+                            "Expected constructor arguments after type",
+                            Some(self.current_token.span),
+                        ));
                         return Err(());
                     }
-                    return self.parse_infix(target);
+                    let generic_type = if types.len() == 1 {
+                        TypeSpec::Generic(name.clone(), Box::new(types.into_iter().next().unwrap()))
+                    } else {
+                        TypeSpec::Applied(name.clone(), types)
+                    };
+                    return self.parse_class_instantiation(tok.span, name, Some(generic_type));
                 }
                 let TokenKind::Identifier(name) = self.current_token.kind.clone() else {
                     self.diagnostics.push(Diagnostic::error(
-                        "Expected class name after 'new'", Some(self.current_token.span),
+                        "Expected class name after 'new'",
+                        Some(self.current_token.span),
                     ));
                     return Err(());
                 };
                 if name == "print" || name == "log" {
                     self.diagnostics.push(Diagnostic::error(
-                        "'new' requires a class constructor, not a logging or printing call", Some(self.current_token.span),
+                        "'new' requires a class constructor, not a logging or printing call",
+                        Some(self.current_token.span),
                     ));
                     return Err(());
                 }
                 if let Some(canonical) = crate::builtins::builtin_class_case_suggestion(&name) {
                     self.diagnostics.push(Diagnostic::error(
-                        format!("Built-in classes require capitalization; use new {}()", canonical),
+                        format!(
+                            "Built-in classes require capitalization; use new {}()",
+                            canonical
+                        ),
                         Some(self.current_token.span),
                     ));
                     return Err(());
@@ -1250,7 +1397,8 @@ impl<'a> Parser<'a> {
                 self.advance();
                 if self.check(&TokenKind::Less) {
                     self.diagnostics.push(Diagnostic::error(
-                        format!("Generic constructors use new ({name} of ...)(...)"), Some(self.current_token.span),
+                        format!("Generic constructors use new ({name} of ...)(...)"),
+                        Some(self.current_token.span),
                     ));
                     return Err(());
                 }
@@ -1258,11 +1406,17 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Static => {
                 if !self.check(&TokenKind::Dot) {
-                    self.diagnostics.push(Diagnostic::error("'static' must be followed by '.member'", Some(tok.span)));
+                    self.diagnostics.push(Diagnostic::error(
+                        "'static' must be followed by '.member'",
+                        Some(tok.span),
+                    ));
                     return Err(());
                 }
-                Ok(Expr { kind: ExprKind::Identifier("static".into()), span: tok.span })
-            },
+                Ok(Expr {
+                    kind: ExprKind::Identifier("static".into()),
+                    span: tok.span,
+                })
+            }
             TokenKind::IntLiteral(val) => Ok(Expr {
                 kind: ExprKind::IntLiteral(val),
                 span: tok.span,
@@ -1301,7 +1455,11 @@ impl<'a> Parser<'a> {
                     if let TokenKind::TextBlock(source) = self.current_token.kind.clone() {
                         let span = self.current_token.span;
                         self.advance();
-                        return if name == "sql" { self.parse_sql_template(&source, span) } else { self.parse_html_template(&source, span) };
+                        return if name == "sql" {
+                            self.parse_sql_template(&source, span)
+                        } else {
+                            self.parse_html_template(&source, span)
+                        };
                     }
                 }
                 if (name == "log" || name == "print") && self.check(&TokenKind::OpenParen) {
@@ -1317,7 +1475,10 @@ impl<'a> Parser<'a> {
                 if self.check(&TokenKind::OpenParen) {
                     if let Some(canonical) = crate::builtins::builtin_class_case_suggestion(&name) {
                         self.diagnostics.push(Diagnostic::error(
-                            format!("Built-in classes require capitalization; use {}()", canonical),
+                            format!(
+                                "Built-in classes require capitalization; use {}()",
+                                canonical
+                            ),
                             Some(tok.span),
                         ));
                         return Err(());
@@ -1346,10 +1507,17 @@ impl<'a> Parser<'a> {
                         return Err(());
                     }
                     if self.check(&TokenKind::OpenParen) {
+                        self.diagnostics.push(Diagnostic::error(
+                            format!("Constructor calls require 'new'; use new {name}(...)"),
+                            Some(tok.span),
+                        ));
                         return self.parse_class_instantiation(tok.span, name, None);
                     }
                 }
-                Ok(Expr { kind: ExprKind::Identifier(name), span: tok.span })
+                Ok(Expr {
+                    kind: ExprKind::Identifier(name),
+                    span: tok.span,
+                })
             }
 
             TokenKind::Minus => {
@@ -1383,19 +1551,30 @@ impl<'a> Parser<'a> {
                         *self = probe;
                         if self.match_token(&TokenKind::OpenBrace) {
                             let mut body = Vec::new();
-                            while !self.check(&TokenKind::CloseBrace) && !self.check(&TokenKind::Eof) {
+                            while !self.check(&TokenKind::CloseBrace)
+                                && !self.check(&TokenKind::Eof)
+                            {
                                 body.push(self.parse_stmt()?);
                             }
-                            let end = self.expect(&TokenKind::CloseBrace, "} after lambda body")?.span;
+                            let end = self
+                                .expect(&TokenKind::CloseBrace, "} after lambda body")?
+                                .span;
                             return Ok(Expr {
-                                kind: ExprKind::BlockClosure { params, body, return_type: Default::default() },
+                                kind: ExprKind::BlockClosure {
+                                    params,
+                                    body,
+                                    return_type: Default::default(),
+                                },
                                 span: Span::combine(tok.span, end),
                             });
                         }
                         let expression = self.parse_expr(Precedence::None)?;
                         let span = Span::combine(tok.span, expression.span);
                         return Ok(Expr {
-                            kind: ExprKind::Closure { params, expression: Box::new(expression) },
+                            kind: ExprKind::Closure {
+                                params,
+                                expression: Box::new(expression),
+                            },
                             span,
                         });
                     }
@@ -1407,14 +1586,8 @@ impl<'a> Parser<'a> {
             TokenKind::OpenBrace => {
                 let mut fields = Vec::new();
                 if !self.check(&TokenKind::CloseBrace) {
-                    loop {
-                        let field_name = match self.current_token.kind.clone() {
-                            TokenKind::Identifier(f) => {
-                                self.advance();
-                                f
-                            }
-                            _ => break,
-                        };
+                    while let TokenKind::Identifier(field_name) = self.current_token.kind.clone() {
+                        self.advance();
                         self.expect(&TokenKind::Colon, ":")?;
                         let val_expr = self.parse_expr(Precedence::None)?;
                         fields.push((field_name, val_expr));
@@ -1588,16 +1761,27 @@ impl<'a> Parser<'a> {
         }
         let end = self.expect(&TokenKind::CloseParen, ")")?.span;
         if (class_name == "log" || class_name == "print") && generic_type.is_none() {
-            let (receiver, method) = if class_name == "log" { ("Log", "info") } else { ("Console", "printLine") };
+            let (receiver, method) = if class_name == "log" {
+                ("Log", "info")
+            } else {
+                ("Console", "printLine")
+            };
             return Ok(Expr {
                 kind: ExprKind::Call {
                     callee: Box::new(Expr {
                         kind: ExprKind::MemberAccess {
-                            object: Box::new(Expr { kind: ExprKind::Identifier(receiver.into()), span: start }),
-                            member: method.into(), is_optional: false,
-                        }, span: start,
-                    }), args,
-                }, span: Span::combine(start, end),
+                            object: Box::new(Expr {
+                                kind: ExprKind::Identifier(receiver.into()),
+                                span: start,
+                            }),
+                            member: method.into(),
+                            is_optional: false,
+                        },
+                        span: start,
+                    }),
+                    args,
+                },
+                span: Span::combine(start, end),
             });
         }
         Ok(Expr {
@@ -1620,8 +1804,14 @@ impl<'a> Parser<'a> {
                     return Err(());
                 };
                 self.advance();
-                params.push(Param { name, type_spec, span });
-                if !self.match_token(&TokenKind::Comma) { break; }
+                params.push(Param {
+                    name,
+                    type_spec,
+                    span,
+                });
+                if !self.match_token(&TokenKind::Comma) {
+                    break;
+                }
             }
         }
         self.expect(&TokenKind::CloseParen, ")")?;
@@ -1653,17 +1843,32 @@ impl<'a> Parser<'a> {
             }
 
             TokenKind::OpenParen => {
+                if matches!(&left.kind, ExprKind::TypeApply { target, .. } if matches!(target.kind, ExprKind::Identifier(_)))
+                {
+                    self.diagnostics.push(Diagnostic::error(
+                        "Constructor calls require 'new'; use new (Type of ...)(...)",
+                        Some(left.span),
+                    ));
+                }
                 self.advance();
                 let mut args = Vec::new();
                 if !self.check(&TokenKind::CloseParen) {
                     loop {
                         args.push(self.parse_expr(Precedence::None)?);
-                        if !self.match_token(&TokenKind::Comma) { break; }
+                        if !self.match_token(&TokenKind::Comma) {
+                            break;
+                        }
                     }
                 }
                 let end = self.expect(&TokenKind::CloseParen, ")")?;
                 let span = Span::combine(left.span, end.span);
-                Ok(Expr { kind: ExprKind::Call { callee: Box::new(left), args }, span })
+                Ok(Expr {
+                    kind: ExprKind::Call {
+                        callee: Box::new(left),
+                        args,
+                    },
+                    span,
+                })
             }
             TokenKind::Equal => {
                 self.advance();
@@ -1694,22 +1899,37 @@ impl<'a> Parser<'a> {
                 self.advance();
                 if self.match_token(&TokenKind::Await) {
                     if is_optional {
-                        self.diagnostics.push(Diagnostic::error("Use .await() on a non-null Async value", Some(tok.span)));
+                        self.diagnostics.push(Diagnostic::error(
+                            "Use .await() on a non-null Async value",
+                            Some(tok.span),
+                        ));
                         return Err(());
                     }
                     self.expect(&TokenKind::OpenParen, "( after .await")?;
                     let end = self.expect(&TokenKind::CloseParen, ".await() takes no arguments")?;
                     let span = Span::combine(left.span, end.span);
-                    return Ok(Expr { kind: ExprKind::Await(Box::new(left)), span });
+                    return Ok(Expr {
+                        kind: ExprKind::Await(Box::new(left)),
+                        span,
+                    });
                 }
                 let member_name = match self.current_token.kind.clone() {
-                    TokenKind::Use => { self.advance(); "use".into() }
+                    TokenKind::Use => {
+                        self.advance();
+                        "use".into()
+                    }
                     TokenKind::Identifier(m) => {
                         self.advance();
                         m
                     }
-                    TokenKind::Static => { self.advance(); "static".into() }
-                    TokenKind::In => { self.advance(); "in".into() }
+                    TokenKind::Static => {
+                        self.advance();
+                        "static".into()
+                    }
+                    TokenKind::In => {
+                        self.advance();
+                        "in".into()
+                    }
                     TokenKind::Async => {
                         self.advance();
                         "async".to_string()
@@ -1786,14 +2006,8 @@ impl<'a> Parser<'a> {
                 self.expect(&TokenKind::OpenBrace, "{")?;
                 let mut updates = Vec::new();
                 if !self.check(&TokenKind::CloseBrace) {
-                    loop {
-                        let field_name = match self.current_token.kind.clone() {
-                            TokenKind::Identifier(f) => {
-                                self.advance();
-                                f
-                            }
-                            _ => break,
-                        };
+                    while let TokenKind::Identifier(field_name) = self.current_token.kind.clone() {
+                        self.advance();
                         self.expect(&TokenKind::Colon, ":")?;
                         let val_expr = self.parse_expr(Precedence::None)?;
                         updates.push((field_name, val_expr));

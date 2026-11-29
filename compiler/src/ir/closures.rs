@@ -235,7 +235,7 @@ impl IrBuilder {
         let result = adapter.fresh_reg();
         adapter.emit(IrInstruction::CallTrait {
             dest: Some(result),
-            signature: method_signature("invoke", &[request.clone()], &response),
+            signature: method_signature("invoke", std::slice::from_ref(&request), &response),
             receiver: IrOperand::Register(receiver, expected.clone()),
             args: vec![IrOperand::Register(argument, request.clone())],
             ret_ty: response.clone(),

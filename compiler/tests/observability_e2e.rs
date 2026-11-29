@@ -31,9 +31,9 @@ fn diagnostics(source: &str) -> Vec<String> {
 #[test]
 fn api_rejects_invalid_calls() {
     for statement in [
-        "Metrics()",
-        "Health()",
-        "Observability()",
+        "new Metrics()",
+        "new Health()",
+        "new Observability()",
         "Metrics.increment(42)",
         "Metrics.record('latency', 'bad')",
         "Health.ready(1)",

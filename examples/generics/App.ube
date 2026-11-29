@@ -12,10 +12,10 @@ class App {
         (List of string) names
         names.add('Dianne')
         print(names.get(0))
-        (List of string)().add('temporary')
+        new (List of string)().add('temporary')
         (Map of string:Data) dataMap
-        dataMap['first'] = Data('hello')
-        final first = dataMap['first'] else Data('missing')
+        dataMap['first'] = new Data('hello')
+        final first = dataMap['first'] else new Data('missing')
         print(first.value())
 
         // Literals and nested generic arguments preserve their types.
@@ -25,7 +25,7 @@ class App {
         print(matrix.get(0).get(1))
 
         // Explicit generic constructors, with or without new.
-        final boxed = (Box of string)('Ed')
+        final boxed = new (Box of string)('Ed')
         final number = new (Box of int)(42)
         print(boxed.value())
         print(number.value())
@@ -47,7 +47,7 @@ class App {
 
         // Map types use a colon, including nested types and constructors.
         (Map of string:(Map of string:int)) nested = ['outer': ['inner': 42]]
-        final inner = nested['outer'] else (Map of string:int)()
+        final inner = nested['outer'] else new (Map of string:int)()
         print(inner['inner'] else 0)
         final explicit = new (Map of string:int)()
         explicit['answer'] = 7

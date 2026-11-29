@@ -1,3 +1,7 @@
+#[expect(
+    clippy::module_inception,
+    reason = "Preserve the public lexer module path alongside its supporting modules"
+)]
 pub mod lexer;
 pub mod token;
 
@@ -15,7 +19,9 @@ pub(crate) fn interpolation_end(source: &str) -> Result<usize, String> {
             TokenKind::OpenBrace => depth += 1,
             TokenKind::CloseBrace if depth == 0 => return Ok(token.span.start.index),
             TokenKind::CloseBrace => depth -= 1,
-            TokenKind::Eof => return Err("Unterminated text block interpolation; expected '}'".into()),
+            TokenKind::Eof => {
+                return Err("Unterminated text block interpolation; expected '}'".into())
+            }
             TokenKind::Error(message) => return Err(message),
             _ => {}
         }
@@ -26,13 +32,20 @@ pub(crate) fn interpolation_end(source: &str) -> Result<usize, String> {
 mod tests {
     use super::*;
 
-    fn lex(source: &str) -> TokenKind { Lexer::new(source).next_token().kind }
+    fn lex(source: &str) -> TokenKind {
+        Lexer::new(source).next_token().kind
+    }
 
     #[test]
     fn arrows_do_not_change_assignment_equality_or_subtraction() {
         let mut lexer = Lexer::new("=> = == - > ->");
-        for expected in [TokenKind::Arrow, TokenKind::Equal, TokenKind::EqualEqual,
-            TokenKind::Minus, TokenKind::Greater] {
+        for expected in [
+            TokenKind::Arrow,
+            TokenKind::Equal,
+            TokenKind::EqualEqual,
+            TokenKind::Minus,
+            TokenKind::Greater,
+        ] {
             assert_eq!(lexer.next_token().kind, expected);
         }
         assert!(matches!(lexer.next_token().kind, TokenKind::Error(message)
@@ -67,40 +80,69 @@ mod tests {
 
     #[test]
     fn single_quotes_cover_strings_characters_and_escapes() {
-        for (source, expected) in [("'Hello'", "Hello"), ("'A'", "A"), ("''", ""),
-            (r"'can\'t'", "can't"), (r"'line\nnext'", "line\nnext"), ("'λ'", "λ")] {
+        for (source, expected) in [
+            ("'Hello'", "Hello"),
+            ("'A'", "A"),
+            ("''", ""),
+            (r"'can\'t'", "can't"),
+            (r"'line\nnext'", "line\nnext"),
+            ("'λ'", "λ"),
+        ] {
             assert_eq!(lex(source), TokenKind::StringLiteral(expected.into()));
         }
     }
 
     #[test]
     fn text_blocks_preserve_whitespace_line_endings_and_unicode() {
-        assert_eq!(lex("`\n  Hello\r\nWorld\rλ\n`"),
-            TokenKind::TextBlock("\n  Hello\r\nWorld\rλ\n".into()));
+        assert_eq!(
+            lex("`\n  Hello\r\nWorld\rλ\n`"),
+            TokenKind::TextBlock("\n  Hello\r\nWorld\rλ\n".into())
+        );
         assert_eq!(lex("``"), TokenKind::TextBlock(String::new()));
         assert_eq!(lex("`inline`"), TokenKind::TextBlock("inline".into()));
     }
 
     #[test]
     fn text_block_tokens_preserve_escapes_for_template_parsing() {
-        assert_eq!(lex(r#"`{"name":"Ube","line":"\n","path":"C:\tmp","value":"${name}"}`"#),
-            TokenKind::TextBlock(r#"{"name":"Ube","line":"\n","path":"C:\tmp","value":"${name}"}"#.into()));
-        assert_eq!(lex(r"`unknown\q\u0041`"), TokenKind::TextBlock(r"unknown\q\u0041".into()));
+        assert_eq!(
+            lex(r#"`{"name":"Ube","line":"\n","path":"C:\tmp","value":"${name}"}`"#),
+            TokenKind::TextBlock(
+                r#"{"name":"Ube","line":"\n","path":"C:\tmp","value":"${name}"}"#.into()
+            )
+        );
+        assert_eq!(
+            lex(r"`unknown\q\u0041`"),
+            TokenKind::TextBlock(r"unknown\q\u0041".into())
+        );
     }
 
     #[test]
     fn a_backslash_escapes_a_text_block_delimiter() {
         let mut lexer = Lexer::new(r"`escaped\` tick` 'next'");
-        assert_eq!(lexer.next_token().kind, TokenKind::TextBlock(r"escaped\` tick".into()));
-        assert_eq!(lexer.next_token().kind, TokenKind::StringLiteral("next".into()));
+        assert_eq!(
+            lexer.next_token().kind,
+            TokenKind::TextBlock(r"escaped\` tick".into())
+        );
+        assert_eq!(
+            lexer.next_token().kind,
+            TokenKind::StringLiteral("next".into())
+        );
     }
 
     #[test]
     fn reserved_double_quotes_and_unterminated_literals_report_errors() {
-        assert!(matches!(lex("\"json\""), TokenKind::Error(message) if message.contains("reserved for JSON")));
-        assert!(matches!(lex("`unfinished"), TokenKind::Error(message) if message.contains("Unterminated backtick")));
-        assert!(matches!(lex("'unfinished"), TokenKind::Error(message) if message.contains("Unterminated single-quoted")));
-        assert!(matches!(lex("'line\nnext'"), TokenKind::Error(message) if message.contains("Unescaped line break")));
+        assert!(
+            matches!(lex("\"json\""), TokenKind::Error(message) if message.contains("reserved for JSON"))
+        );
+        assert!(
+            matches!(lex("`unfinished"), TokenKind::Error(message) if message.contains("Unterminated backtick"))
+        );
+        assert!(
+            matches!(lex("'unfinished"), TokenKind::Error(message) if message.contains("Unterminated single-quoted"))
+        );
+        assert!(
+            matches!(lex("'line\nnext'"), TokenKind::Error(message) if message.contains("Unescaped line break"))
+        );
     }
 
     #[test]
@@ -111,7 +153,10 @@ mod tests {
             if message == "Semicolons are not allowed in Ube; remove ';'"));
         assert_eq!(token.span.start.line, 1);
         assert_eq!(token.span.start.column, 1);
-        assert_eq!(lexer.next_token().kind, TokenKind::StringLiteral(";".into()));
+        assert_eq!(
+            lexer.next_token().kind,
+            TokenKind::StringLiteral(";".into())
+        );
         assert_eq!(lexer.next_token().kind, TokenKind::TextBlock(";".into()));
         assert_eq!(lexer.next_token().kind, TokenKind::Eof);
     }

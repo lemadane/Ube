@@ -2,7 +2,9 @@
 use crate::types::Type;
 
 pub fn element_supported(ty: &Type) -> bool {
-    if let Type::Nullable(inner) = ty { return element_supported(inner); }
+    if let Type::Nullable(inner) = ty {
+        return element_supported(inner);
+    }
     matches!(
         ty,
         Type::Int
@@ -12,7 +14,10 @@ pub fn element_supported(ty: &Type) -> bool {
             | Type::Bool
             | Type::String
             | Type::Class { .. }
-            | Type::Sequence(_) | Type::Async(_) | Type::Channel(_) | Type::Function { .. }
+            | Type::Sequence(_)
+            | Type::Async(_)
+            | Type::Channel(_)
+            | Type::Function { .. }
     )
 }
 
@@ -67,7 +72,7 @@ pub fn call(receiver: &Type, method: &str, args: &[Type]) -> Option<Result<Type,
             [Type::Function {
                 params,
                 return_type,
-            }] if params == &[element.clone()] && element_supported(return_type) => {
+            }] if params == std::slice::from_ref(element) && element_supported(return_type) => {
                 Ok(Type::Stream(return_type.clone()))
             }
             _ => error(),
@@ -119,10 +124,13 @@ pub fn call(receiver: &Type, method: &str, args: &[Type]) -> Option<Result<Type,
 }
 
 fn assignable_element(actual: &Type, expected: &Type) -> bool {
-    actual == expected || match expected {
-        Type::Nullable(inner) => actual == &Type::Nullable(Box::new(Type::Void)) || assignable_element(actual,inner),
-        Type::Long => matches!(actual,Type::Int|Type::Byte),
-        Type::Decimal => matches!(actual,Type::Int|Type::Long|Type::Byte),
-        _ => false,
-    }
+    actual == expected
+        || match expected {
+            Type::Nullable(inner) => {
+                actual == &Type::Nullable(Box::new(Type::Void)) || assignable_element(actual, inner)
+            }
+            Type::Long => matches!(actual, Type::Int | Type::Byte),
+            Type::Decimal => matches!(actual, Type::Int | Type::Long | Type::Byte),
+            _ => false,
+        }
 }

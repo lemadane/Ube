@@ -92,7 +92,7 @@ fn objects_lists_maps_and_nulls_round_trip_through_real_xml() {
     class Address(string city)
     class Profile(int id,string name,bool active,int? absent,int? zero,Address address,List scores,Map settings)
     class App {start(){
-        final profile=Profile(42,'Alice <&> 世界',false,null,0,Address('東京'),[1,true,null],['theme':'dark','nested':['x':2]])
+        final profile=new Profile(42,'Alice <&> 世界',false,null,0,new Address('東京'),[1,true,null],['theme':'dark','nested':['x':2]])
         GarbageCollector.collect()
         final xml=profile.toXml()
         final root=Xml.toObject(xml).root()
@@ -126,17 +126,17 @@ fn options_customize_roots_attributes_namespaces_and_list_items() {
         r#"
     class Profile(int id,string name,List scores)
     class App {start(){
-        final options=XmlOptions().root('p:person').namespace('p','urn:people').attribute('id').rename('name','p:displayName').listItem('score')
-        final value=Profile(42,'Alice & Bob',[95,88]).toXml(options)
+        final options=new XmlOptions().root('p:person').namespace('p','urn:people').attribute('id').rename('name','p:displayName').listItem('score')
+        final value=new Profile(42,'Alice & Bob',[95,88]).toXml(options)
         final root=Xml.toObject(value).root()
         print(root.name())
         print(root.namespaceUri())
         print(root.getAttribute('id'))
         print(root.childInNamespace('urn:people','displayName').text())
         print(root.child('scores').childAt('score',1).text())
-        print(Xml.toObject([1,2].toXml(XmlOptions().root('numbers').listItem('n'))).root().childCount('n'))
-        final plain=XmlOptions().root('person').namespace('','urn:default')
-        print(Xml.toObject(Profile(1,'A',[]).toXml(plain)).root().child('name').namespaceUri())
+        print(Xml.toObject([1,2].toXml(new XmlOptions().root('numbers').listItem('n'))).root().childCount('n'))
+        final plain=new XmlOptions().root('person').namespace('','urn:default')
+        print(Xml.toObject(new Profile(1,'A',[]).toXml(plain)).root().child('name').namespaceUri())
     }}"#,
     );
     expect(
@@ -194,13 +194,13 @@ fn malformed_xml_cycles_resources_and_invalid_customization_are_catchable() {
         try {['cache':cache].toXml()}catch(XmlError e){print('resource')}
         cache.close()
         try {[Math.squareRoot(-1)].toXml()}catch(XmlError e){print('nonfinite')}
-        try {Profile(1,'A').toXml(XmlOptions().attribute('missing'))}catch(XmlError e){print('missing option field')}
-        try {Profile(1,'A').toXml(XmlOptions().rename('name','id'))}catch(XmlError e){print('name collision')}
+        try {new Profile(1,'A').toXml(new XmlOptions().attribute('missing'))}catch(XmlError e){print('missing option field')}
+        try {new Profile(1,'A').toXml(new XmlOptions().rename('name','id'))}catch(XmlError e){print('name collision')}
         try {Xml.create('bad name')}catch(XmlError e){print('invalid name')}
-        try {XmlOptions().namespace('xsi','urn:wrong')}catch(XmlError e){print('reserved namespace')}
+        try {new XmlOptions().namespace('xsi','urn:wrong')}catch(XmlError e){print('reserved namespace')}
         try {Xml.toObject('<r/>').root().childAt('item',-1)}catch(XmlError e){print('bad index')}
         try {Xml.toObject('<r/>').root().getAttribute('missing')}catch(XmlError e){print('missing attribute')}
-        print(Profile(7,'after').toXml())
+        print(new Profile(7,'after').toXml())
     }}"#,
     );
     expect(program.run(&[]),"malformed\ndtd rejected\nunbound prefix\nduplicate attribute\ncycle\nresource\nnonfinite\nmissing option field\nname collision\ninvalid name\nreserved namespace\nbad index\nmissing attribute\n<Profile><id>7</id><name>after</name></Profile>\n");
@@ -212,17 +212,17 @@ fn xml_signatures_receivers_and_reserved_methods_are_checked() {
         "Xml.toObject(1)",
         "Xml.toObject()",
         "Xml.toObject('{}',XmlDocument)",
-        "XmlDocument()",
-        "XmlElement()",
-        "Xml()",
-        "XmlOptions(1)",
+        "new XmlDocument()",
+        "new XmlElement()",
+        "new Xml()",
+        "new XmlOptions(1)",
         "XmlOptions.root('x')",
-        "XmlOptions().attribute(1)",
-        "XmlOptions().namespace('p')",
+        "new XmlOptions().attribute(1)",
+        "new XmlOptions().namespace('p')",
         "42.toXml(1)",
         "Profile.toXml()",
-        "Profile(1).toXml(XmlOptions(),XmlOptions())",
-        "Xml.toObject('<r/>').toXml(XmlOptions())",
+        "new Profile(1).toXml(new XmlOptions(),new XmlOptions())",
+        "Xml.toObject('<r/>').toXml(new XmlOptions())",
         "XmlDocument.root()",
         "XmlElement.text()",
         "Xml.toObject('<r/>').root().childAt('item','bad')",
@@ -258,7 +258,7 @@ fn xml_encoding_and_document_handles_work_across_async_calls() {
         r#"
     class Profile(int id)
     class App {
-        string encode() { return Profile(7).toXml() }
+        string encode() { return new Profile(7).toXml() }
         XmlDocument document() { return Xml.toObject('<ready>ok</ready>') }
         fail() { Xml.toObject('<broken>') }
         start() {
@@ -349,8 +349,8 @@ fn xml_file_round_trip_between_independent_native_processes() {
     class Address(string city)
     class Profile(long id,string name,Address address,List scores,Map metadata,int? missing)
     class App {start(){
-        final profile=Profile(9007199254740993L,'Alice <&> 世界',Address('東京'),[true,null,3],['space key':'value <&>'],null)
-        final options=XmlOptions().root('p:profile').namespace('p','urn:profile').attribute('id').rename('name','p:displayName').listItem('score')
+        final profile=new Profile(9007199254740993L,'Alice <&> 世界',new Address('東京'),[true,null,3],['space key':'value <&>'],null)
+        final options=new XmlOptions().root('p:profile').namespace('p','urn:profile').attribute('id').rename('name','p:displayName').listItem('score')
         File.write(Console.args()[0],profile.toXml(options))
         print('saved')
     }}"#,
@@ -498,8 +498,8 @@ fn options_are_root_scoped_reusable_and_reject_ambiguous_attributes() {
     class Parent(int id,string name,Child child)
     class Nullable(int? id)
     class App {start(){
-        final value=Parent(7,'outer',Child(8,'inner'))
-        final options=XmlOptions().root('person').attribute('id').rename('name','label')
+        final value=new Parent(7,'outer',new Child(8,'inner'))
+        final options=new XmlOptions().root('person').attribute('id').rename('name','label')
         final root=Xml.toObject(value.toXml(options)).root()
         print(root.getAttribute('id'))
         print(root.child('label').text())
@@ -507,11 +507,11 @@ fn options_are_root_scoped_reusable_and_reject_ambiguous_attributes() {
         print(root.child('child').child('name').text())
         print(value.toXml(options)==value.toXml(options))
         print(Xml.toObject(value.toXml()).root().child('name').text())
-        try {Nullable(null).toXml(XmlOptions().attribute('id'))}catch(XmlError e){print('null attribute')}
-        try {value.toXml(XmlOptions().attribute('child'))}catch(XmlError e){print('object attribute')}
-        try {value.toXml(XmlOptions().namespace('p','urn:x').namespace('q','urn:x').rename('id','p:same').rename('name','q:same'))}catch(XmlError e){print('expanded collision')}
-        try {value.toXml(XmlOptions().attribute('id').namespace('n','http://www.w3.org/2001/XMLSchema-instance').rename('id','n:nil'))}catch(XmlError e){print('nil spoof')}
-        try {value.toXml(XmlOptions().root('p:unbound'))}catch(XmlError e){print('unbound root')}
+        try {new Nullable(null).toXml(new XmlOptions().attribute('id'))}catch(XmlError e){print('null attribute')}
+        try {value.toXml(new XmlOptions().attribute('child'))}catch(XmlError e){print('object attribute')}
+        try {value.toXml(new XmlOptions().namespace('p','urn:x').namespace('q','urn:x').rename('id','p:same').rename('name','q:same'))}catch(XmlError e){print('expanded collision')}
+        try {value.toXml(new XmlOptions().attribute('id').namespace('n','http://www.w3.org/2001/XMLSchema-instance').rename('id','n:nil'))}catch(XmlError e){print('nil spoof')}
+        try {value.toXml(new XmlOptions().root('p:unbound'))}catch(XmlError e){print('unbound root')}
         print(Xml.toObject(value.toXml(options)).root().child('label').text())
     }}"#,
     );

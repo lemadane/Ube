@@ -200,7 +200,7 @@ fn unsafe_contexts_and_unsupported_types_fail_check() {
             "final q = sql`SELECT ${() => 1}`",
             "SQL interpolation requires",
         ),
-        ("final q = SQLStatement()", "cannot be constructed"),
+        ("final q = new SQLStatement()", "cannot be constructed"),
     ] {
         check_rejected(&format!("class App {{ start() {{ {body} }} }}"), diagnostic);
     }

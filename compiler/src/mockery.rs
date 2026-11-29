@@ -48,9 +48,11 @@ fn expressions(expr: &Expr, requested: &mut HashSet<String>) {
                 visit(value);
             }
         }
-        ExprKind::Narrow { value: expr, .. } | ExprKind::TypeApply { target: expr, .. } | ExprKind::IsCheck { expr, .. } | ExprKind::AsyncSpawn(expr) | ExprKind::Await(expr) => {
-            visit(expr)
-        }
+        ExprKind::Narrow { value: expr, .. }
+        | ExprKind::TypeApply { target: expr, .. }
+        | ExprKind::IsCheck { expr, .. }
+        | ExprKind::AsyncSpawn(expr)
+        | ExprKind::Await(expr) => visit(expr),
         ExprKind::SwitchExpr {
             target,
             cases,
@@ -81,8 +83,15 @@ fn expressions(expr: &Expr, requested: &mut HashSet<String>) {
             visit(target);
             visit(index);
         }
-        ExprKind::Lambda { body, .. } | ExprKind::BlockClosure { body, .. } => statements(body, requested),
-        ExprKind::Conditional { condition, when_true, when_false, .. } => {
+        ExprKind::Lambda { body, .. } | ExprKind::BlockClosure { body, .. } => {
+            statements(body, requested)
+        }
+        ExprKind::Conditional {
+            condition,
+            when_true,
+            when_false,
+            ..
+        } => {
             visit(condition);
             visit(when_true);
             visit(when_false);
@@ -118,13 +127,19 @@ fn expressions(expr: &Expr, requested: &mut HashSet<String>) {
             visit(step);
         }
         ExprKind::SqlTemplate(parts) => {
-            for (part, _) in parts { visit(part); }
+            for (part, _) in parts {
+                visit(part);
+            }
         }
         ExprKind::HtmlTemplate(parts) => {
-            for (part, _) in parts { visit(part); }
+            for (part, _) in parts {
+                visit(part);
+            }
         }
         ExprKind::TemplateLiteral(parts) => {
-            for part in parts { visit(part); }
+            for part in parts {
+                visit(part);
+            }
         }
         ExprKind::IntLiteral(_)
         | ExprKind::LongLiteral(_)
@@ -314,7 +329,9 @@ pub fn expand(program: &Program) -> Program {
                 generated
             })
             .collect();
-        result.items.push(Item::Class(ClassDecl { is_union: false, type_params: vec![],
+        result.items.push(Item::Class(ClassDecl {
+            is_union: false,
+            type_params: vec![],
             static_fields: vec![],
             name,
             span,

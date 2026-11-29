@@ -11,7 +11,7 @@ Run Ube from the directory against which the configured path should resolve.
 ```ube
 class App {
     start() {
-        final server = Server()
+        final server = new Server()
         server.get('/api/hello', (Request request) => Response.ok('Hello from Ube'))
         server.serveStatic('frontend/dist', 'index.html')
         server.start(8080)

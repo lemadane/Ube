@@ -321,7 +321,7 @@ fn native_memory_cache_eviction_errors_and_buffered_persistence() {
 #[test]
 fn cache_signatures_reject_invalid_calls() {
     for statement in [
-        "Cache()",
+        "new Cache()",
         "Cache.memory('bad')",
         "Cache.get('key')",
         "Cache.open('path')",

@@ -24,8 +24,12 @@ pub extern "C" fn ube_geopoint_create(lat: f64, lng: f64) -> *mut UbeGeoPoint {
     Box::into_raw(p)
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_geopoint_latitude(ptr: *mut UbeGeoPoint) -> f64 {
+pub unsafe extern "C" fn ube_geopoint_latitude(ptr: *mut UbeGeoPoint) -> f64 {
     if !ptr.is_null() {
         unsafe { (*ptr).latitude }
     } else {
@@ -33,8 +37,12 @@ pub extern "C" fn ube_geopoint_latitude(ptr: *mut UbeGeoPoint) -> f64 {
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_geopoint_longitude(ptr: *mut UbeGeoPoint) -> f64 {
+pub unsafe extern "C" fn ube_geopoint_longitude(ptr: *mut UbeGeoPoint) -> f64 {
     if !ptr.is_null() {
         unsafe { (*ptr).longitude }
     } else {
@@ -42,8 +50,12 @@ pub extern "C" fn ube_geopoint_longitude(ptr: *mut UbeGeoPoint) -> f64 {
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_geopoint_distance_to(
+pub unsafe extern "C" fn ube_geopoint_distance_to(
     p1: *mut UbeGeoPoint,
     p2: *mut UbeGeoPoint,
 ) -> *mut UbeDistance {
@@ -70,8 +82,15 @@ pub extern "C" fn ube_geopoint_distance_to(
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_geopoint_bearing_to(p1: *mut UbeGeoPoint, p2: *mut UbeGeoPoint) -> f64 {
+pub unsafe extern "C" fn ube_geopoint_bearing_to(
+    p1: *mut UbeGeoPoint,
+    p2: *mut UbeGeoPoint,
+) -> f64 {
     if !p1.is_null() && !p2.is_null() {
         unsafe {
             let lat1 = (*p1).latitude.to_radians();
@@ -106,8 +125,12 @@ pub extern "C" fn ube_distance_create_miles(miles: f64) -> *mut UbeDistance {
     ube_distance_create_meters(miles * 1609.344)
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_distance_meters(ptr: *mut UbeDistance) -> f64 {
+pub unsafe extern "C" fn ube_distance_meters(ptr: *mut UbeDistance) -> f64 {
     if !ptr.is_null() {
         unsafe { (*ptr).meters }
     } else {
@@ -115,8 +138,12 @@ pub extern "C" fn ube_distance_meters(ptr: *mut UbeDistance) -> f64 {
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_distance_km(ptr: *mut UbeDistance) -> f64 {
+pub unsafe extern "C" fn ube_distance_km(ptr: *mut UbeDistance) -> f64 {
     if !ptr.is_null() {
         unsafe { (*ptr).meters / 1000.0 }
     } else {
@@ -124,8 +151,12 @@ pub extern "C" fn ube_distance_km(ptr: *mut UbeDistance) -> f64 {
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_distance_miles(ptr: *mut UbeDistance) -> f64 {
+pub unsafe extern "C" fn ube_distance_miles(ptr: *mut UbeDistance) -> f64 {
     if !ptr.is_null() {
         unsafe { (*ptr).meters / 1609.344 }
     } else {
@@ -145,8 +176,12 @@ pub extern "C" fn ube_geobounds_create(
     Box::into_raw(bounds)
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_geobounds_contains(b: *mut UbeGeoBounds, p: *mut UbeGeoPoint) -> bool {
+pub unsafe extern "C" fn ube_geobounds_contains(b: *mut UbeGeoBounds, p: *mut UbeGeoPoint) -> bool {
     if !b.is_null() && !p.is_null() {
         unsafe {
             let lat = (*p).latitude;

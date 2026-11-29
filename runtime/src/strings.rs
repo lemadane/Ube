@@ -7,8 +7,12 @@ pub struct UbeString {
     pub len: usize,
 }
 
+/// # Safety
+/// A non-null input must point to a readable NUL-terminated string. Allocation
+/// failure returns a view of the input, so the input must outlive any use of
+/// the returned value when its pointer equals the input pointer.
 #[no_mangle]
-pub extern "C" fn ube_string_create(c_str_ptr: *const c_char) -> UbeString {
+pub unsafe extern "C" fn ube_string_create(c_str_ptr: *const c_char) -> UbeString {
     if c_str_ptr.is_null() {
         return UbeString {
             ptr: std::ptr::null(),
@@ -44,8 +48,11 @@ pub extern "C" fn ube_string_create(c_str_ptr: *const c_char) -> UbeString {
     }
 }
 
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
 #[no_mangle]
-pub extern "C" fn ube_string_concat(a: *const c_char, b: *const c_char) -> *const c_char {
+pub unsafe extern "C" fn ube_string_concat(a: *const c_char, b: *const c_char) -> *const c_char {
     let s_a = if a.is_null() {
         ""
     } else {
@@ -74,8 +81,13 @@ pub extern "C" fn ube_string_concat(a: *const c_char, b: *const c_char) -> *cons
 }
 
 /// String equality compares contents; NULL equals only NULL, never empty text.
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
 #[no_mangle]
-pub extern "C" fn ube_string_equal(left: *const c_char, right: *const c_char) -> bool {
-    if left.is_null() || right.is_null() { return left == right; }
+pub unsafe extern "C" fn ube_string_equal(left: *const c_char, right: *const c_char) -> bool {
+    if left.is_null() || right.is_null() {
+        return left == right;
+    }
     unsafe { CStr::from_ptr(left) == CStr::from_ptr(right) }
 }

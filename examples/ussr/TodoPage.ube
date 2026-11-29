@@ -18,7 +18,7 @@ class TodoPage {
                 </head>
                 <body>
                     <h1>Ube SSR Todos</h1>
-                    <ul>${Todo().render('Learn Ube & HTML', completed)}</ul>
+                    <ul>${new Todo().render('Learn Ube & HTML', completed)}</ul>
                 </body>
             </html>
         `

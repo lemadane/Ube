@@ -34,17 +34,22 @@ pub(super) fn tls_config(cert: &str, key: &str) -> io::Result<rustls::ServerConf
         .map_err(error)
 }
 
+pub(super) struct ListenerTransport {
+    pub tls: Option<Arc<rustls::ServerConfig>>,
+    pub http2: bool,
+    pub udp: Option<std::net::UdpSocket>,
+}
+
 pub(super) fn serve_listener(
     listener: TcpListener,
     routes: &[UbeServerRoute],
     static_files: Option<&super::static_files::StaticFiles>,
-    tls: Option<Arc<rustls::ServerConfig>>,
-    http2: bool,
+    transport: ListenerTransport,
     running: &AtomicBool,
     sessions: crate::sessions::Store,
-    udp: Option<std::net::UdpSocket>,
 ) -> io::Result<()> {
     use futures_util::{stream::FuturesUnordered, StreamExt};
+    let ListenerTransport { tls, http2, udp } = transport;
     let alt_svc = udp
         .as_ref()
         .map(|socket| {
@@ -524,7 +529,7 @@ async fn serve_h2<S: AsyncRead + AsyncWrite + Unpin>(
                     (_, Err(status)) => (status, Vec::new(), None, None, "text/plain; charset=utf-8"),
                     _ => (400, Vec::new(), None, None, "text/plain; charset=utf-8"),
                 };
-                responses.spawn(send_h2_response(request.into_body(), respond, status, body, head, cookie, location, content_type, context.alt_svc.clone()));
+                responses.spawn(send_h2_response(request.into_body(), respond, status, body, head, ResponseHeaders { cookie, location, content_type, alt_svc: context.alt_svc.clone() }));
             },
             _ = stopped.tick() => if !running.load(Ordering::Acquire) {
                 connection.graceful_shutdown();
@@ -546,17 +551,27 @@ async fn serve_h2<S: AsyncRead + AsyncWrite + Unpin>(
     Ok(())
 }
 
+struct ResponseHeaders {
+    cookie: Option<String>,
+    location: Option<String>,
+    content_type: &'static str,
+    alt_svc: Option<String>,
+}
+
 async fn send_h2_response(
     _incoming: h2::RecvStream,
     mut respond: h2::server::SendResponse<Bytes>,
     status: u16,
     body: Vec<u8>,
     head: bool,
-    cookie: Option<String>,
-    location: Option<String>,
-    content_type: &'static str,
-    alt_svc: Option<String>,
+    headers: ResponseHeaders,
 ) -> io::Result<()> {
+    let ResponseHeaders {
+        cookie,
+        location,
+        content_type,
+        alt_svc,
+    } = headers;
     let no_body = head || status == 204 || status == 304;
     let mut response = http::Response::builder()
         .status(status)
@@ -620,7 +635,11 @@ mod tests {
         fn new(http2: bool, tls: Option<Arc<rustls::ServerConfig>>) -> Self {
             Self::with_static(http2, tls, None)
         }
-        fn with_static(http2: bool, tls: Option<Arc<rustls::ServerConfig>>, files: Option<crate::io::static_files::StaticFiles>) -> Self {
+        fn with_static(
+            http2: bool,
+            tls: Option<Arc<rustls::ServerConfig>>,
+            files: Option<crate::io::static_files::StaticFiles>,
+        ) -> Self {
             let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
             let address = listener.local_addr().unwrap();
             listener.set_nonblocking(true).unwrap();
@@ -648,11 +667,13 @@ mod tests {
                     listener,
                     &routes,
                     files.as_ref(),
-                    tls,
-                    http2,
+                    ListenerTransport {
+                        tls,
+                        http2,
+                        udp: None,
+                    },
                     &state,
                     Default::default(),
-                    None,
                 )
             });
             Self {
@@ -723,11 +744,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("index.html"), b"SPA").unwrap();
         std::fs::write(dir.path().join("app.js"), b"script").unwrap();
-        let files = crate::io::static_files::StaticFiles::new(dir.path().to_str().unwrap(), Some("index.html")).unwrap();
+        let files = crate::io::static_files::StaticFiles::new(
+            dir.path().to_str().unwrap(),
+            Some("index.html"),
+        )
+        .unwrap();
         let server = Server::with_static(true, None, Some(files));
         crate::net::get_runtime().block_on(async {
             tokio::time::timeout(Duration::from_secs(10), async {
-                let stream = tokio::net::TcpStream::connect(server.address).await.unwrap();
+                let stream = tokio::net::TcpStream::connect(server.address)
+                    .await
+                    .unwrap();
                 let (mut client, connection) = h2::client::handshake(stream).await.unwrap();
                 let driver = tokio::spawn(connection);
                 for (method, path, status, body) in [
@@ -737,18 +764,28 @@ mod tests {
                     ("GET", "/api/missing", 404, "Not Found"),
                     ("GET", "/missing.js", 404, "Not Found"),
                 ] {
-                    let request = http::Request::builder().method(method).uri(format!("http://localhost{path}")).body(()).unwrap();
+                    let request = http::Request::builder()
+                        .method(method)
+                        .uri(format!("http://localhost{path}"))
+                        .body(())
+                        .unwrap();
                     let reply = client.send_request(request, true).unwrap().0.await.unwrap();
                     assert_eq!(reply.status().as_u16(), status);
-                    if method == "HEAD" { assert_eq!(reply.headers()["content-length"], "3"); }
+                    if method == "HEAD" {
+                        assert_eq!(reply.headers()["content-length"], "3");
+                    }
                     let mut stream = reply.into_body();
                     let mut bytes = Vec::new();
-                    while let Some(data) = stream.data().await { bytes.extend_from_slice(&data.unwrap()); }
+                    while let Some(data) = stream.data().await {
+                        bytes.extend_from_slice(&data.unwrap());
+                    }
                     assert_eq!(bytes, body.as_bytes());
                 }
                 drop(client);
                 driver.abort();
-            }).await.unwrap();
+            })
+            .await
+            .unwrap();
         });
     }
 

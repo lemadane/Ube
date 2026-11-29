@@ -113,7 +113,8 @@ fn rejects(source: &str, expected: &str) {
 
 #[test]
 fn conditional_values_are_lazy_and_right_associative() {
-    runs(r#"
+    runs(
+        r#"
     class App {
         static var int calls = 0
         static int next() { static.calls = static.calls + 1 return 7 }
@@ -138,12 +139,15 @@ fn conditional_values_are_lazy_and_right_associative() {
             print(text)
         }
     }
-    "#, "ACTIVE\n2\n2\n4\n6\n8\n7\n1\nno\nyes\nstatus=active\n");
+    "#,
+        "ACTIVE\n2\n2\n4\n6\n8\n7\n1\nno\nyes\nstatus=active\n",
+    );
 }
 
 #[test]
 fn nullable_and_numeric_branches_keep_their_result_types() {
-    runs(r#"
+    runs(
+        r#"
     class App {
         int? maybe(bool flag) { return flag then 12 else null }
         start() {
@@ -167,23 +171,42 @@ fn nullable_and_numeric_branches_keep_their_result_types() {
             print(operation(0))
         }
     }
-    "#, "null\n12\n12\nnull\n4\nnull\n2\n3.5\nfallback\n12\n10\n");
+    "#,
+        "null\n12\n12\nnull\n4\nnull\n2\n3.5\nfallback\n12\n10\n",
+    );
 }
 
 #[test]
 fn malformed_or_incompatible_branches_are_rejected() {
-    for expression in ["if true then 1 else 2", "if (true) then 1 else 2", "true then 1", "true then else 2", "true then 1 else", "true ? 1 : 2"] {
+    for expression in [
+        "if true then 1 else 2",
+        "if (true) then 1 else 2",
+        "true then 1",
+        "true then else 2",
+        "true then 1 else",
+        "true ? 1 : 2",
+    ] {
         let source = format!("class App {{ start() {{ final value = {expression} }} }}");
         assert!(!diagnostics(&source).is_empty(), "{expression}");
     }
-    rejects("class App { start() { final value = true then 1 else 'text' } }", "Conditional branches require compatible");
-    rejects("class App { start() { final value = true then print(1) else print(2) } }", "Conditional branches require compatible");
-    rejects("class App { start() { int value = true then 1 else null } }", "Mismatched initializer type");
+    rejects(
+        "class App { start() { final value = true then 1 else 'text' } }",
+        "Conditional branches require compatible",
+    );
+    rejects(
+        "class App { start() { final value = true then print(1) else print(2) } }",
+        "Conditional branches require compatible",
+    );
+    rejects(
+        "class App { start() { int value = true then 1 else null } }",
+        "Mismatched initializer type",
+    );
 }
 
 #[test]
 fn ternaries_preserve_braced_if_and_explicit_grouping() {
-    runs(r#"
+    runs(
+        r#"
     class App {
         int choose(bool flag) {
             if (flag) { return 10 } else { return 20 }
@@ -198,12 +221,15 @@ fn ternaries_preserve_braced_if_and_explicit_grouping() {
             print((true then 2 else 3) + 4)
         }
     }
-    "#, "3\n10\n2\n5\n8\n6\n");
+    "#,
+        "3\n10\n2\n5\n8\n6\n",
+    );
 }
 
 #[test]
 fn else_fallback_is_lazy_and_composes_with_conditionals() {
-    runs(r#"
+    runs(
+        r#"
     class App {
         int fail() { throw 'fallback evaluated' }
         start() {
@@ -221,6 +247,11 @@ fn else_fallback_is_lazy_and_composes_with_conditionals() {
             print(true then false then 1 else 2 else 3)
         }
     }
-    "#, "-1\n0\nfalse\n7\n3\n4\n5\n7\n2\n");
-    rejects("class App { start() { int? n = null final x = n else 'text' } }", "Incompatible fallback");
+    "#,
+        "-1\n0\nfalse\n7\n3\n4\n5\n7\n2\n",
+    );
+    rejects(
+        "class App { start() { int? n = null final x = n else 'text' } }",
+        "Incompatible fallback",
+    );
 }

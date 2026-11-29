@@ -83,8 +83,12 @@ pub extern "C" fn ube_json_class(name: *const c_char) {
         schemas().lock().unwrap().entry(name.into()).or_default();
     }
 }
+/// # Safety
+/// Non-null pointers must reference live, aligned values of the expected type.
+/// String pointers must be readable and NUL-terminated; output buffers must be
+/// writable for their declared lengths. Callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_json_field(
+pub unsafe extern "C" fn ube_json_field(
     owner: *const c_char,
     name: *const c_char,
     child: *const c_char,
@@ -115,13 +119,22 @@ pub extern "C" fn ube_json_field(
 pub(crate) enum Data {
     Scalar(Value),
     List(Vec<Data>),
-    Object { class: Option<String>, fields: Vec<(String, Data)> },
+    Object {
+        class: Option<String>,
+        fields: Vec<(String, Data)>,
+    },
 }
 impl Data {
     fn from_json(value: Value) -> Self {
         match value {
             Value::Array(values) => Self::List(values.into_iter().map(Self::from_json).collect()),
-            Value::Object(values) => Self::Object { class: None, fields: values.into_iter().map(|(key,value)| (key,Self::from_json(value))).collect() },
+            Value::Object(values) => Self::Object {
+                class: None,
+                fields: values
+                    .into_iter()
+                    .map(|(key, value)| (key, Self::from_json(value)))
+                    .collect(),
+            },
             value => Self::Scalar(value),
         }
     }
@@ -129,7 +142,12 @@ impl Data {
         match self {
             Self::Scalar(value) => value,
             Self::List(values) => Value::Array(values.into_iter().map(Self::into_json).collect()),
-            Self::Object { fields, .. } => Value::Object(fields.into_iter().map(|(key,value)| (key,value.into_json())).collect()),
+            Self::Object { fields, .. } => Value::Object(
+                fields
+                    .into_iter()
+                    .map(|(key, value)| (key, value.into_json()))
+                    .collect(),
+            ),
         }
     }
 }
@@ -179,7 +197,7 @@ impl Encoder {
                     let base=payload as *mut u8;
                     let value=if (1..=5).contains(&(field.kind&255)) {
                         let presence=if field.presence<0{std::ptr::null()}else{unsafe{base.add(field.offset+field.presence as usize)}};
-                        let scalar=crate::gc::ube_shared_load(unsafe{base.add(field.offset+field.payload)},presence,field.width);
+                        let scalar=unsafe { crate::gc::ube_shared_load(base.add(field.offset+field.payload),presence,field.width) };
                         self.value(scalar.payload,scalar.meta,field.kind,&field.child,depth+1)?
                     } else if field.kind&255==0 {
                         return Err(format!("Field '{}' has unsupported JSON type '{}'",field.name,field.child));
@@ -259,18 +277,30 @@ impl Encoder {
 pub(crate) fn encode_data(payload: i64, meta: u64, kind: i64, name: &str) -> Result<Data> {
     crate::gc::ube_gc_frame_enter();
     let root = crate::gc::ube_gc_root_add(payload as *mut c_void);
-    let mut encoder = Encoder { ancestry: HashSet::new(), nodes: 0, bytes: 0, pin: 0 };
+    let mut encoder = Encoder {
+        ancestry: HashSet::new(),
+        nodes: 0,
+        bytes: 0,
+        pin: 0,
+    };
     let result = encoder.value(payload, meta, kind, name, 0);
     crate::gc::ube_gc_root_remove(root);
     crate::gc::ube_gc_frame_leave(std::ptr::null_mut());
     result
 }
 #[no_mangle]
-pub extern "C" fn ube_to_json(payload: i64, meta: u64, kind: i64, name: *const c_char) -> *mut c_char {
+pub extern "C" fn ube_to_json(
+    payload: i64,
+    meta: u64,
+    kind: i64,
+    name: *const c_char,
+) -> *mut c_char {
     run(|| {
         let value = encode_data(payload, meta, kind, text(name)?)?.into_json();
-        let encoded = serde_json::to_string(&value).map_err(|e|e.to_string())?;
-        if encoded.len() > MAX_BYTES { return Err("Encoded JSON exceeds 16 MiB".into()); }
+        let encoded = serde_json::to_string(&value).map_err(|e| e.to_string())?;
+        if encoded.len() > MAX_BYTES {
+            return Err("Encoded JSON exceeds 16 MiB".into());
+        }
         string(&encoded)
     })
 }

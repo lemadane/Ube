@@ -163,10 +163,10 @@ fn classify(source: &str) -> Result<Vec<u8>, String> {
                 if url && value != "\0" {
                     return Err("A dynamic URL must occupy the entire quoted attribute; build the URL inside ${...}".into());
                 }
-                if !url
-                    && !(ATTRS.contains(&checked_attr)
-                        || checked_attr.starts_with("aria-")
-                        || checked_attr.starts_with("data-"))
+                if !(url
+                    || ATTRS.contains(&checked_attr)
+                    || checked_attr.starts_with("aria-")
+                    || checked_attr.starts_with("data-"))
                 {
                     return Err(format!(
                         "Interpolation in HTML attribute '{attr}' is not supported"

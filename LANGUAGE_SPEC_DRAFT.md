@@ -104,7 +104,7 @@ Ube provides exactly six primitive data types (plus `void` as a no-result functi
 
 Every user-defined type in Ube is declared using the `class` keyword. Methods without an explicit return type are **implicitly void**. Function types spell that result as `void`, such as `Func() => void`.
 
-Use the optional `new` keyword to make construction explicit: `new Invoice('INV-001')`. Existing `Invoice('INV-001')` syntax remains valid and has identical constructor defaults, type checks, and allocation behavior. Both forms support nesting and member chaining; supported generic constructors also accept `new`, for example `new (Channel of int)(1)`. Parentheses are required. `new` is a reserved keyword and cannot name a variable or method. It applies to constructors, not function calls or static factories such as `SQL.open(...)`. Traits cannot be constructed; construct a compatible concrete class instead.
+Construction requires `new`: `new Invoice('INV-001')`. Bare constructor calls such as `Invoice('INV-001')` are rejected. Constructors support nesting and member chaining; generic constructors use `new (Channel of int)(1)`. Parentheses are required. `new` is a reserved keyword and cannot name a variable or method. It applies to constructors, not function calls or static factories such as `SQL.open(...)`. Traits cannot be constructed; construct a compatible concrete class instead.
 
 ```ube
 class User(
@@ -448,7 +448,7 @@ class Utils {
 }
 ```
 
-Use `(Box of int)(42)`, `new (Box of int)(42)`, or `Box(42)` when constructor arguments
+Use `new (Box of int)(42)` or `new Box(42)` when constructor arguments
 identify every type parameter. Method calls similarly accept explicit arguments
 (`Utils.identity<int>(42)`) or infer them (`Utils.identity(42)`). An annotation
 can supply missing type arguments. Ambiguous applications require explicit

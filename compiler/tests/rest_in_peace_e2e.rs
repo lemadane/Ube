@@ -418,9 +418,9 @@ fn https_verifies_certificates_and_negotiates_http2_with_an_explicit_test_ca() {
 #[test]
 fn compiler_rejects_invalid_factories_receivers_types_arity_and_nulls() {
     for body in [
-        "final request = RestInPeace()",
-        "final request = RestInPeaceRequest()",
-        "final response = RestInPeaceResponse()",
+        "final request = new RestInPeace()",
+        "final request = new RestInPeaceRequest()",
+        "final response = new RestInPeaceResponse()",
         "RestInPeace.get('http://localhost')",
         "RestInPeace.at(null)",
         "RestInPeace.given(1)",
@@ -469,7 +469,7 @@ fn rest_in_peace_tests_a_real_compiled_ube_http_service() {
         format!(
             r#"
         class App {{ start() {{
-            final server = Server()
+            final server = new Server()
             server.get('/health', (Request request) => Response.ok('ready'))
             server.post('/echo', (Request request) => Response.ok(request.body()))
             server.start({port})

@@ -28,7 +28,10 @@ mod tests {
             let wrapper = llvm.split("define i32 @main(").nth(1).unwrap();
             assert!(wrapper.contains("call void @App_start("));
             assert!(!wrapper.contains("call void @App_main("));
-            assert_eq!(wrapper.contains("@__ube.internal_zero("), modifier.is_empty());
+            assert_eq!(
+                wrapper.contains("@__ube.internal_zero("),
+                modifier.is_empty()
+            );
         }
 
         let mut parser = Parser::new(Lexer::new("class App { main() {} }"));
@@ -49,7 +52,7 @@ mod tests {
 
             class App {
                 void start() {
-                    final user = User(1000, 'Lem', 35)
+                    final user = new User(1000, 'Lem', 35)
                     user.birthday()
                 }
             }

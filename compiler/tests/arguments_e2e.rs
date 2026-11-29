@@ -138,7 +138,7 @@ fn native_non_utf8_arguments_use_replacement_characters() {
 fn argument_api_is_read_only_and_typed() {
     for statement in [
         "Console.args(1)",
-        "ConsoleArgs()",
+        "new ConsoleArgs()",
         "ConsoleArgs.length()",
         "Console.args().get('bad')",
         "Console.args()[true]",

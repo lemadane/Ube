@@ -46,12 +46,12 @@ fn user_classes_preserve_fields_and_distinct_instantiations() {
 class Box<T>(var T value) { T get() { return this.value() } }
 class Pair<K,V>(K key,V value)
 class App { start(){
-    (Box of string) a = (Box of string)('hello')
-    final b = Box(42)
+    (Box of string) a = new (Box of string)('hello')
+    final b = new Box(42)
     a.value('world')
     print(a.get())
     print(b.get())
-    final pair = (Pair of string,(Box of int))('answer',b)
+    final pair = new (Pair of string,(Box of int))('answer',b)
     print(pair.value().get())
 } }
 "#,
@@ -67,7 +67,7 @@ class Box<T>(T value) { <U> U choose(U other) { return other } }
 class App { start(){
     print(Utils.identity('hello'))
     print(Utils.identity<int>(42))
-    print((Box of string)('a').choose<long>(99L))
+    print(new (Box of string)('a').choose<long>(99L))
 } }
 "#,
         "hello\n42\n99\n",
@@ -102,7 +102,7 @@ fn anonymous_union_arguments_narrow_and_keep_primitive_tags() {
 class Cat(string name)
 class Dog(int age)
 class App { start(){
-    (List of Cat | Dog) animals = [Cat('Kit'),Dog(4)]
+    (List of Cat | Dog) animals = [new Cat('Kit'),new Dog(4)]
     each animal in animals {
         if animal is Cat { print(animal.name()) }
         else { if animal is Dog { print(animal.age()) } }
@@ -144,8 +144,8 @@ class Box<T>(T value)
 class App { start(){
     (List of (List of int)) matrix = [[1,2],[3]]
     print(matrix.get(0).get(1))
-    (Map of string:(Box of int)) values = ['answer': (Box of int)(42)]
-    final answer = values.get('answer') else (Box of int)(0)
+    (Map of string:(Box of int)) values = ['answer': new (Box of int)(42)]
+    final answer = values.get('answer') else new (Box of int)(0)
     print(answer.value())
 } }
 "#,
@@ -155,9 +155,9 @@ class App { start(){
 #[test]
 fn wrong_arguments_and_invariant_aliases_are_rejected() {
     for source in [
-        "class Box<T>(T value) class App { start(){ (Box of int) b = (Box of string)('bad') } }",
-        "class Box<T>(T value) class App { start(){ final b = (Box of int)('bad') } }",
-        "class Box<T>(T value) class App { start(){ final b = (Box of int,string)(1) } }",
+        "class Box<T>(T value) class App { start(){ (Box of int) b = new (Box of string)('bad') } }",
+        "class Box<T>(T value) class App { start(){ final b = new (Box of int)('bad') } }",
+        "class Box<T>(T value) class App { start(){ final b = new (Box of int,string)(1) } }",
         "class App { start(){ (Map of string:int) values values.put(1,'bad') } }",
         "class App { start(){ (List of string) names (Map of string:int) values = names } }",
     ] {
@@ -174,17 +174,17 @@ class Box<T>(T value)
 class Node<T>(T value, (Node of T)? next)
 class Utils { static <T: (Value of string)> string read(T item) { return item.value() } }
 class App { start(){
-    (Value of string) text = (Box of string)('hello')
+    (Value of string) text = new (Box of string)('hello')
     print(text.value())
-    print(Utils.read((Box of string)('bound')))
-    final node = (Node of int)(1,(Node of int)(2,null))
-    final next = node.next() else (Node of int)(0,null)
+    print(Utils.read(new (Box of string)('bound')))
+    final node = new (Node of int)(1,new (Node of int)(2,null))
+    final next = node.next() else new (Node of int)(0,null)
     print(next.value())
 } }
 "#,
         "hello\nbound\n2\n",
     );
-    rejects("trait Named { string name() } class Box<T: Named>(T item) class App { start(){ final b = (Box of int)(1) } }");
+    rejects("trait Named { string name() } class Box<T: Named>(T item) class App { start(){ final b = new (Box of int)(1) } }");
 }
 
 #[test]
@@ -288,7 +288,7 @@ class App { start(){
 fn invalid_union_defaults_and_constructors_are_rejected() {
     rejects("class App { start(){ int | string value } }");
     rejects("class Result<T> { case Ok(T value) } class App { start(){ (Result of int) result } }");
-    rejects("class Result<T> { case Ok(T value) } class App { start(){ final r = (Result of int)(7,null) } }");
+    rejects("class Result<T> { case Ok(T value) } class App { start(){ final r = new (Result of int)(7,null) } }");
 }
 
 #[test]
@@ -302,10 +302,10 @@ class Utils { static <K,V> V? lookup((Map of K:V) values,K key) { return values.
 class App { start(){
     (Result of string,int) result = Result.Ok('inferred')
     print(result.unwrapOk())
-    (Value of string) object = (Box of string)('typed')
+    (Value of string) object = new (Box of string)('typed')
     if object is (Box of string) { print(object.choose(true)) }
     print(object is (Box of int))
-    print((Box of int)(42).choose(false))
+    print(new (Box of int)(42).choose(false))
     (Map of string:int) values
     values.put('answer',42)
     print(Utils.lookup(values,'answer') else 0)
@@ -353,7 +353,7 @@ class App { start(){
     print(Utils.identity(task).await())
     final other = Async.start(() => 'callback')
     print(Utils.identity(other).await())
-    final channel = (Channel of int | string)(1)
+    final channel = new (Channel of int | string)(1)
     channel.send('union').await()
     final value = channel.receive().await()
     if value is string { print(value) }
@@ -371,7 +371,7 @@ fn inference_preserves_untyped_collection_and_comprehension_types() {
 class Box<T>(T value)
 class Utils { static <T> T identity(T value) { return value } }
 class App { start(){
-    print(Box([1,2]).value().length())
+    print(new Box([1,2]).value().length())
     final values = for i = 1 to 3 { yield Utils.identity(i) }
     print(Utils.identity(values).length())
 } }
@@ -400,15 +400,22 @@ class App { start(){
 
 #[test]
 fn runnable_ube_generic_example() {
-    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../examples/generics/App.ube");
+    let example =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/generics/App.ube");
     let output = Command::new("timeout")
         .args(["60s", env!("CARGO_BIN_EXE_ube-compiler"), "run"])
         .arg(example)
-        .output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    assert_eq!(String::from_utf8_lossy(&output.stdout),
-        include_str!("../../examples/generics/expected.txt"));
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        include_str!("../../examples/generics/expected.txt")
+    );
 }
 
 #[test]
@@ -422,7 +429,9 @@ fn angle_bracket_type_uses_are_rejected() {
         "class App { start() { (List of) values } }",
         "class App { start() { (Map of string,) values } }",
         "class App { start() { (List of List<int>) values } }",
-    ] { rejects(source); }
+    ] {
+        rejects(source);
+    }
 }
 
 #[test]
@@ -437,5 +446,7 @@ fn maps_require_a_colon_between_exactly_two_types() {
         "class App { start() { (Map of string:int:bool) values } }",
         "class App { start() { (Map of string:int,bool) values } }",
         "class App { start() { (List of string:int) values } }",
-    ] { rejects(source); }
+    ] {
+        rejects(source);
+    }
 }

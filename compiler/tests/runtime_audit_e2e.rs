@@ -235,9 +235,9 @@ fn trait_defaults_and_mixed_concrete_arguments_execute_through_the_real_cli() {
             string render(Named first, Named second) { return '${first.name()} ${second.name()}' }
             string describe(Named value) { return '${value.title()} ${value.name()}' }
             start() {
-                print(this.render(First(), Second()))
-                print(this.describe(First()))
-                print(this.describe(Second()))
+                print(this.render(new First(), new Second()))
+                print(this.describe(new First()))
+                print(this.describe(new Second()))
             }
         }
     "#,
@@ -392,8 +392,8 @@ fn nullable_channels_cancellation_and_cleanup_survive_repeated_native_execution(
                 var closed = 0
                 var cancelled = 0
                 while (iteration < 32) {
-                    final numbers = (Channel of int?)(1)
-                    final flags = (Channel of bool?)(1)
+                    final numbers = new (Channel of int?)(1)
+                    final flags = new (Channel of bool?)(1)
                     final number = this.number(iteration)
                     final flag = this.flag(iteration)
                     final receivedNumber = numbers.receive()
@@ -406,9 +406,9 @@ fn nullable_channels_cancellation_and_cleanup_survive_repeated_native_execution(
                     flags.close()
                     try { final value = numbers.receive().await() }
                     catch (Error error) { closed = closed + 1 }
-                    final blocked = (Channel of int?)(1)
-                    final ready = (Channel of int)(1)
-                    final completed = (Channel of int)(1)
+                    final blocked = new (Channel of int?)(1)
+                    final ready = new (Channel of int)(1)
+                    final completed = new (Channel of int)(1)
                     final waiting = Async.start(() => this.wait(blocked, ready, completed))
                     final started = ready.receive().timeout(2000).await()
                     final requested = waiting.cancel()
@@ -440,12 +440,12 @@ fn generated_objects_keep_live_graphs_and_reclaim_unreachable_cycles() {
         class Mixed(bool active, int count, Node child, bool flag)
         class App {
             Node make(int value) {
-                try { return Node(null, value) }
+                try { return new Node(null, value) }
                 finally { GarbageCollector.collect() }
             }
             void cycle(int value) {
-                final left = Node(null, value)
-                final right = Node(left, value + 1)
+                final left = new Node(null, value)
+                final right = new Node(left, value + 1)
                 left.next(right)
                 if (not GarbageCollector.collect()) { throw 'serial collection deferred' }
                 if ((left.next() ?? left).value() != value + 1) { throw 'live child lost' }
@@ -453,7 +453,7 @@ fn generated_objects_keep_live_graphs_and_reclaim_unreachable_cycles() {
             }
             start() {
                 var kept = this.make(-1)
-                final mixed = Mixed(true, 7, Node(null, 42), false)
+                final mixed = new Mixed(true, 7, new Node(null, 42), false)
                 GarbageCollector.collect()
                 if (not mixed.active() or mixed.count() != 7 or mixed.flag() or mixed.child().value() != 42) { throw 'mixed object layout corrupted' }
                 final baseline = GarbageCollector.objects()
@@ -487,8 +487,8 @@ fn generated_tracing_heap_survives_parallel_collection_and_async_object_handoffs
             int work(int seed) {
                 var iteration = 0
                 while (iteration < 200) {
-                    final left = Node(null, seed + iteration)
-                    final right = Node(left, seed + iteration + 1)
+                    final left = new Node(null, seed + iteration)
+                    final right = new Node(left, seed + iteration + 1)
                     left.next(right)
                     GarbageCollector.collect()
                     if ((left.next() ?? left).value() != seed + iteration + 1) { throw 'parallel child lost' }
@@ -508,8 +508,8 @@ fn generated_tracing_heap_survives_parallel_collection_and_async_object_handoffs
                 print(outcomes[1])
                 print(outcomes[2])
                 print(outcomes[3])
-                final returned = Async.start(() => this.echo(Node(null, 42))).await()
-                final channel = (Channel of Node)(1)
+                final returned = Async.start(() => this.echo(new Node(null, 42))).await()
+                final channel = new (Channel of Node)(1)
                 final sent = channel.send(returned).await()
                 final received = channel.receive().await()
                 channel.close()
@@ -555,7 +555,7 @@ fn generated_temporary_objects_are_collected_automatically() {
             r#"
         class Entry(int value)
         class App {
-            int read(int value) { final entry = Entry(value) return entry.value() }
+            int read(int value) { final entry = new Entry(value) return entry.value() }
             start() {
                 var iteration = 0
                 while (iteration < 5000) {
@@ -575,7 +575,9 @@ fn generated_temporary_objects_are_collected_automatically() {
 
 #[test]
 fn concurrent_collection_mutations_are_memory_safe_and_keep_all_entries() {
-    expect_output(run_ube(r#"
+    expect_output(
+        run_ube(
+            r#"
         class App {
             fill(List values, (Channel of int) start, int seed) {
                 final signal = start.receive().await()
@@ -583,7 +585,7 @@ fn concurrent_collection_mutations_are_memory_safe_and_keep_all_entries() {
                 while (i < 10000) { values.add(seed + i) i = i + 1 }
             }
             start() {
-                final values = [] final start = (Channel of int)(2)
+                final values = [] final start = new (Channel of int)(2)
                 final a = Async.start(() => this.fill(values, start, 0))
                 final b = Async.start(() => this.fill(values, start, 10000))
                 final one = start.send(1).await() final two = start.send(1).await()
@@ -591,12 +593,17 @@ fn concurrent_collection_mutations_are_memory_safe_and_keep_all_entries() {
                 print(values.length())
             }
         }
-    "#), "20000\n");
+    "#,
+        ),
+        "20000\n",
+    );
 }
 
 #[test]
 fn task_lists_reject_non_task_payloads_without_dereferencing_them() {
-    expect_output(run_ube(r#"
+    expect_output(
+        run_ube(
+            r#"
         class App {
             start() {
                 final invalid = [1]
@@ -607,7 +614,10 @@ fn task_lists_reject_non_task_payloads_without_dereferencing_them() {
                 print('alive')
             }
         }
-    "#), "invalid or disposed task handle\ninvalid or disposed task handle\nalive\n");
+    "#,
+        ),
+        "invalid or disposed task handle\ninvalid or disposed task handle\nalive\n",
+    );
 }
 
 #[test]
@@ -615,7 +625,7 @@ fn settled_outcomes_preserve_zero_and_original_typed_failures() {
     expect_output(run_ube(r#"
         class WorkError(string message, int code)
         class App {
-            int fail() { throw WorkError('failed work', 73) }
+            int fail() { throw new WorkError('failed work', 73) }
             start() {
                 final results = Async.allSettled([Async.start(() => this.fail()), Async.start(() => 0)]).await()
                 print(results.length()) print(results[0].succeeded()) print(results[1].succeeded())
@@ -634,14 +644,16 @@ fn settled_outcomes_preserve_zero_and_original_typed_failures() {
 
 #[test]
 fn combinator_deadline_joins_child_cleanup_and_cancels_pending_receives() {
-    expect_output(run_ube(r#"
+    expect_output(
+        run_ube(
+            r#"
         class App {
             int child((Channel of int) ready, (Channel of int) blocked, (Channel of int) done) {
                 try { final sent = ready.send(1).await() return blocked.receive().await() }
                 finally { final sent = done.send(7).await() }
             }
             start() {
-                final ready = (Channel of int)(1) final blocked = (Channel of int)(1) final done = (Channel of int)(1)
+                final ready = new (Channel of int)(1) final blocked = new (Channel of int)(1) final done = new (Channel of int)(1)
                 final child = Async.start(() => this.child(ready, blocked, done))
                 final started = ready.receive().await()
                 try { final results = Async.all([child]).timeout(5).await() }
@@ -656,12 +668,17 @@ fn combinator_deadline_joins_child_cleanup_and_cancels_pending_receives() {
                 print(blocked.receive().timeout(1000).await())
             }
         }
-    "#), "task timed out\n7\ntask was cancelled\ntask timed out\ntask was cancelled\n42\n");
+    "#,
+        ),
+        "task timed out\n7\ntask was cancelled\ntask timed out\ntask was cancelled\n42\n",
+    );
 }
 
 #[test]
 fn parent_completion_cancels_and_joins_unawaited_children() {
-    expect_output(run_ube(r#"
+    expect_output(
+        run_ube(
+            r#"
         class App {
             child((Channel of int) ready, (Channel of int) blocked, (Channel of int) done) {
                 try { final sent = ready.send(1).await() final value = blocked.receive().await() }
@@ -672,26 +689,31 @@ fn parent_completion_cancels_and_joins_unawaited_children() {
                 final started = ready.receive().await()
             }
             start() {
-                final ready = (Channel of int)(1) final blocked = (Channel of int)(1) final done = (Channel of int)(1)
+                final ready = new (Channel of int)(1) final blocked = new (Channel of int)(1) final done = new (Channel of int)(1)
                 final finished = Async.start(() => this.parent(ready, blocked, done)).await()
                 print(done.receive().timeout(1000).await())
                 print('parent completed')
             }
         }
-    "#), "9\nparent completed\n");
+    "#,
+        ),
+        "9\nparent completed\n",
+    );
 }
 
 #[test]
 fn deadline_and_cancellation_preserve_typed_cleanup_failures() {
-    expect_output(run_ube(r#"
+    expect_output(
+        run_ube(
+            r#"
         class CleanupError(string message, int code)
         class App {
             int work((Channel of int) ready, (Channel of int) blocked) {
                 try { final sent = ready.send(1).await() return blocked.receive().await() }
-                finally { throw CleanupError('cleanup failed', 9) }
+                finally { throw new CleanupError('cleanup failed', 9) }
             }
             start() {
-                final ready = (Channel of int)(1) final blocked = (Channel of int)(1)
+                final ready = new (Channel of int)(1) final blocked = new (Channel of int)(1)
                 final first = Async.start(() => this.work(ready, blocked))
                 final started = ready.receive().await()
                 try { final value = first.timeout(5).await() }
@@ -703,12 +725,17 @@ fn deadline_and_cancellation_preserve_typed_cleanup_failures() {
                 catch (CleanupError err) { print(err.message()) print(err.code()) }
             }
         }
-    "#), "cleanup failed\n9\ncleanup failed\n9\n");
+    "#,
+        ),
+        "cleanup failed\n9\ncleanup failed\n9\n",
+    );
 }
 
 #[test]
 fn shared_nullable_fields_remain_coherent_between_generated_workers() {
-    expect_output(run_ube(r#"
+    expect_output(
+        run_ube(
+            r#"
         class Shared(var int? number = null)
         class App {
             write(Shared state) {
@@ -724,31 +751,36 @@ fn shared_nullable_fields_remain_coherent_between_generated_workers() {
                 }
             }
             start() {
-                final state = Shared(null)
+                final state = new Shared(null)
                 final tasks = [Async.start(() => this.write(state)), Async.start(() => this.read(state))]
                 final done = Async.all(tasks).await()
                 print('fields stable')
             }
         }
-    "#), "fields stable\n");
+    "#,
+        ),
+        "fields stable\n",
+    );
 }
 
 #[test]
 fn root_scope_joins_workers_before_reporting_the_main_error() {
-    let output = run_ube(r#"
+    let output = run_ube(
+        r#"
         class App {
             child((Channel of int) ready, (Channel of int) blocked) {
                 try { final sent = ready.send(1).await() final value = blocked.receive().await() }
                 finally { print('child cleanup') throw 'cleanup failed' }
             }
             start() {
-                final ready = (Channel of int)(1) final blocked = (Channel of int)(1)
+                final ready = new (Channel of int)(1) final blocked = new (Channel of int)(1)
                 final task = Async.start(() => this.child(ready, blocked))
                 final started = ready.receive().await()
                 throw 'main failed'
             }
         }
-    "#);
+    "#,
+    );
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(String::from_utf8_lossy(&output.stdout), "child cleanup\n");
     let error = String::from_utf8_lossy(&output.stderr);

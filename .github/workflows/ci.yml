@@ -54,6 +54,11 @@ jobs:
           sudo apt-get install -y clang cmake pkg-config libssl-dev
           rustup toolchain install stable --profile minimal
           rustup default stable
+          rustup component add rustfmt clippy
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
+      - name: Check Clippy without warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Check workspace
         run: cargo check --workspace --locked
       - name: Run complete debug suite, including native and server tests

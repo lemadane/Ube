@@ -11,33 +11,36 @@ use tokio::runtime::{Builder, Runtime};
 use tokio::sync::{mpsc, watch, Mutex};
 
 const DEFAULT_CHANNEL_CAPACITY: usize = 64;
+type ChildTasks = Arc<StdMutex<Vec<Task<AbiValue>>>>;
 
 thread_local! {
     static CURRENT_TASK_ERROR: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
     static LAST_TASK_ERROR: std::cell::RefCell<Option<std::ffi::CString>> = const { std::cell::RefCell::new(None) };
-    static CURRENT_CHILDREN: std::cell::RefCell<Option<Arc<StdMutex<Vec<Task<AbiValue>>>>>> = const { std::cell::RefCell::new(None) };
+    static CURRENT_CHILDREN: std::cell::RefCell<Option<ChildTasks>> = const { std::cell::RefCell::new(None) };
     static CURRENT_CANCELLATION: std::cell::RefCell<Option<Arc<AtomicBool>>> = const { std::cell::RefCell::new(None) };
 }
 
 fn set_last_task_error(message: String) {
     let message = message.replace('\0', "\\0");
     LAST_TASK_ERROR.with(|last_error| {
-        *last_error.borrow_mut() = Some(
-            std::ffi::CString::new(message)
-                .expect("NUL bytes were removed from task error"),
-        )
+        *last_error.borrow_mut() =
+            Some(std::ffi::CString::new(message).expect("NUL bytes were removed from task error"))
     });
 }
 
 fn abi_task_handles() -> &'static StdMutex<std::collections::HashMap<usize, Task<AbiValue>>> {
-    static HANDLES: OnceLock<StdMutex<std::collections::HashMap<usize, Task<AbiValue>>>> = OnceLock::new();
+    static HANDLES: OnceLock<StdMutex<std::collections::HashMap<usize, Task<AbiValue>>>> =
+        OnceLock::new();
     HANDLES.get_or_init(Default::default)
 }
 
 /// Snapshot registered language task handles; completed handles may remain until disposal.
 pub(crate) fn observability_counts() -> (usize, usize) {
     let handles = abi_task_handles().lock().unwrap();
-    let active = handles.values().filter(|task| task.result.borrow().is_none()).count();
+    let active = handles
+        .values()
+        .filter(|task| task.result.borrow().is_none())
+        .count();
     (handles.len(), active)
 }
 
@@ -66,14 +69,21 @@ fn track_abi_task(task: Task<AbiValue>) -> *mut c_void {
         }
     });
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
-    let id = NEXT.fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| value.checked_add(1))
+    let id = NEXT
+        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
+            value.checked_add(1)
+        })
         .expect("Ube task handle space exhausted");
     abi_task_handles().lock().unwrap().insert(id, task);
     id as *mut c_void
 }
 
 fn lookup_task(ptr: *mut c_void) -> Result<Task<AbiValue>, TaskError> {
-    abi_task_handles().lock().unwrap().get(&(ptr as usize)).cloned()
+    abi_task_handles()
+        .lock()
+        .unwrap()
+        .get(&(ptr as usize))
+        .cloned()
         .ok_or_else(|| TaskError::Failed("invalid or disposed task handle".into()))
 }
 
@@ -95,7 +105,6 @@ fn task_value(result: Result<AbiValue, TaskError>) -> AbiValue {
         }
     }
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TaskError {
@@ -152,24 +161,36 @@ fn is_cancel_error(error: &TaskError) -> bool {
     }
 }
 fn error_record(error: TaskError) -> usize {
-    match error { TaskError::Exception(record) => record, other => crate::exceptions::generic(other.to_string()) }
+    match error {
+        TaskError::Exception(record) => record,
+        other => crate::exceptions::generic(other.to_string()),
+    }
 }
 fn same_task_error(left: &TaskError, right: &TaskError) -> bool {
     match (left, right) {
-        (TaskError::Exception(left), TaskError::Exception(right)) => crate::exceptions::same_exception(*left, *right),
+        (TaskError::Exception(left), TaskError::Exception(right)) => {
+            crate::exceptions::same_exception(*left, *right)
+        }
         _ => left == right,
     }
 }
 fn merge_cleanup_error(primary: TaskError, cleanup: TaskError) -> TaskError {
     let (primary, suppressed) = if is_cancel_error(&primary) || primary == TaskError::Timeout {
         (error_record(cleanup), error_record(primary))
-    } else { (error_record(primary), error_record(cleanup)) };
+    } else {
+        (error_record(primary), error_record(cleanup))
+    };
     if !crate::exceptions::same_exception(primary, suppressed) {
-        unsafe { (&*(primary as *const crate::exceptions::ExceptionRecord)).suppressed.lock().unwrap().push(suppressed); }
+        unsafe {
+            (&*(primary as *const crate::exceptions::ExceptionRecord))
+                .suppressed
+                .lock()
+                .unwrap()
+                .push(suppressed);
+        }
     }
     TaskError::Exception(primary)
 }
-
 
 #[derive(Clone)]
 pub struct CancellationToken {
@@ -262,9 +283,11 @@ where
 }
 
 fn spawn_task_impl<T, F, Fut>(work: F, cooperative: bool) -> Task<T>
-where T: Clone + Send + Sync + 'static,
-F: FnOnce(CancellationToken) -> Fut + Send + 'static,
-Fut: Future<Output=Result<T,TaskError>> + Send + 'static {
+where
+    T: Clone + Send + Sync + 'static,
+    F: FnOnce(CancellationToken) -> Fut + Send + 'static,
+    Fut: Future<Output = Result<T, TaskError>> + Send + 'static,
+{
     let (result_tx, result) = watch::channel(None);
     let (cancellation, cancellation_rx) = watch::channel(false);
     let cancellation_requested = Arc::new(AtomicBool::new(false));
@@ -333,7 +356,9 @@ where
 async fn finish_children(children: Arc<StdMutex<Vec<Task<AbiValue>>>>) -> Option<TaskError> {
     let tasks = std::mem::take(&mut *children.lock().unwrap());
     let mut first_error = None;
-    for task in &tasks { task.cancel(); }
+    for task in &tasks {
+        task.cancel();
+    }
     for task in tasks {
         let observed = task.observed.load(Ordering::Acquire);
         if let Err(error) = task.wait_result().await {
@@ -347,7 +372,8 @@ async fn finish_children(children: Arc<StdMutex<Vec<Task<AbiValue>>>>) -> Option
 
 #[no_mangle]
 pub extern "C" fn ube_task_scope_enter() {
-    CURRENT_CHILDREN.with(|children| *children.borrow_mut() = Some(Arc::new(StdMutex::new(Vec::new()))));
+    CURRENT_CHILDREN
+        .with(|children| *children.borrow_mut() = Some(Arc::new(StdMutex::new(Vec::new()))));
 }
 
 #[no_mangle]
@@ -356,9 +382,13 @@ pub extern "C" fn ube_task_scope_leave() {
     let children = CURRENT_CHILDREN.with(|children| children.borrow_mut().take());
     let error = children.and_then(|children| block_on(finish_children(children)));
     if pending != 0 {
-        let pending = error.map(|error| error_record(merge_cleanup_error(TaskError::Exception(pending), error))).unwrap_or(pending);
+        let pending = error
+            .map(|error| error_record(merge_cleanup_error(TaskError::Exception(pending), error)))
+            .unwrap_or(pending);
         crate::exceptions::set_pending(pending);
-    } else if let Some(error) = error { task_value(Err(error)); }
+    } else if let Some(error) = error {
+        task_value(Err(error));
+    }
 }
 
 async fn wait_for_cancellation(mut cancellation: watch::Receiver<bool>) {
@@ -411,7 +441,9 @@ where
         }
         self.cancelled_flag.store(true, Ordering::Release);
         let children = self.children.lock().unwrap().clone();
-        for child in children { child.cancel(); }
+        for child in children {
+            child.cancel();
+        }
         self.cancellation.send(true).is_ok()
     }
 
@@ -452,7 +484,7 @@ where
             return Err(TaskError::NoTasks);
         }
         let mut pending = FuturesUnordered::new();
-        for task in tasks.iter().cloned() {
+        for task in tasks.iter() {
             pending.push(async move { task.wait_result().await });
         }
 
@@ -476,7 +508,7 @@ where
             return Err(TaskError::NoTasks);
         }
         let mut pending = FuturesUnordered::new();
-        for task in tasks.iter().cloned() {
+        for task in tasks.iter() {
             pending.push(async move { task.wait_result().await });
         }
         let outcome = pending.next().await.unwrap_or(Err(TaskError::NoTasks));
@@ -622,10 +654,13 @@ pub extern "C" fn ube_task_context_get(ptr: *mut c_void, index: i64) -> i64 {
         return 0;
     }
     unsafe {
-        (&(*(ptr as *const UbeTaskContext)).values)
+        let context = &*(ptr as *const UbeTaskContext);
+        context
+            .values
             .get(index as usize)
             .copied()
-            .unwrap_or_default().payload
+            .unwrap_or_default()
+            .payload
     }
 }
 
@@ -668,33 +703,45 @@ fn spawn_abi_callback(
     };
     let log_context = crate::logging::snapshot();
     let mut trace_context = crate::exceptions::submission_context();
-    let task = spawn_task_impl(move |token| async move {
-        let flag = token.flag();
-        let children = token.children.clone();
-        let value = tokio::task::spawn_blocking(move || crate::logging::with_context(log_context, || crate::exceptions::with_trace_context(&mut trace_context, || {
-            CURRENT_CHILDREN.with(|current| *current.borrow_mut() = Some(children));
-            CURRENT_TASK_ERROR.with(|error| *error.borrow_mut() = None);
-            crate::exceptions::set_pending(0);
-            crate::exceptions::reset_cancellation();
-            CURRENT_CANCELLATION.with(|current| *current.borrow_mut() = Some(flag));
-            let value = callback((&*context as *const UbeTaskContext) as *mut c_void);
-            CURRENT_CHILDREN.with(|current| *current.borrow_mut() = None);
-            let error = CURRENT_TASK_ERROR.with(|error| error.borrow_mut().take());
-            CURRENT_CANCELLATION.with(|current| *current.borrow_mut() = None);
-            let pending = crate::exceptions::take_pending();
-            if pending != 0 { Err(TaskError::Exception(pending)) }
-            else { error.map_or(Ok(value), |message| Err(TaskError::Failed(message))) }
-        })))
-        .await
-        .map_err(|error| TaskError::Panicked(error.to_string()))?;
-        value
-    }, true);
+    let task = spawn_task_impl(
+        move |token| async move {
+            let flag = token.flag();
+            let children = token.children.clone();
+            let value = tokio::task::spawn_blocking(move || {
+                crate::logging::with_context(log_context, || {
+                    crate::exceptions::with_trace_context(&mut trace_context, || {
+                        CURRENT_CHILDREN.with(|current| *current.borrow_mut() = Some(children));
+                        CURRENT_TASK_ERROR.with(|error| *error.borrow_mut() = None);
+                        crate::exceptions::set_pending(0);
+                        crate::exceptions::reset_cancellation();
+                        CURRENT_CANCELLATION.with(|current| *current.borrow_mut() = Some(flag));
+                        let value = callback((&*context as *const UbeTaskContext) as *mut c_void);
+                        CURRENT_CHILDREN.with(|current| *current.borrow_mut() = None);
+                        let error = CURRENT_TASK_ERROR.with(|error| error.borrow_mut().take());
+                        CURRENT_CANCELLATION.with(|current| *current.borrow_mut() = None);
+                        let pending = crate::exceptions::take_pending();
+                        if pending != 0 {
+                            Err(TaskError::Exception(pending))
+                        } else {
+                            error.map_or(Ok(value), |message| Err(TaskError::Failed(message)))
+                        }
+                    })
+                })
+            })
+            .await
+            .map_err(|error| TaskError::Panicked(error.to_string()))?;
+            value
+        },
+        true,
+    );
     track_abi_task(task)
 }
 
 #[no_mangle]
 pub extern "C" fn ube_task_create(val: i64) -> *mut c_void {
-    track_abi_task(spawn_task(move |_| async move { Ok(AbiValue::present(val)) }))
+    track_abi_task(spawn_task(
+        move |_| async move { Ok(AbiValue::present(val)) },
+    ))
 }
 
 #[no_mangle]
@@ -727,7 +774,9 @@ pub extern "C" fn ube_task_delay(milliseconds: i64) -> *mut c_void {
 }
 
 #[no_mangle]
-pub extern "C" fn ube_task_await(ptr: *mut c_void) -> i64 { ube_task_await_value(ptr).payload }
+pub extern "C" fn ube_task_await(ptr: *mut c_void) -> i64 {
+    ube_task_await_value(ptr).payload
+}
 
 #[no_mangle]
 pub extern "C" fn ube_task_await_value(ptr: *mut c_void) -> AbiValue {
@@ -735,11 +784,15 @@ pub extern "C" fn ube_task_await_value(ptr: *mut c_void) -> AbiValue {
         set_last_task_error("task handle is null".into());
         return task_value(Err(TaskError::Failed("task handle is null".into())));
     }
-    let task = match lookup_task(ptr) { Ok(task) => task, Err(error) => return task_value(Err(error)) };
+    let task = match lookup_task(ptr) {
+        Ok(task) => task,
+        Err(error) => return task_value(Err(error)),
+    };
     // Polling and awaiting share one cancellation delivery per callback. Once
     // delivered, cleanup awaits must not re-deliver the parent's cancellation;
     // errors from the awaited task itself still propagate normally.
-    let cancellation = CURRENT_CANCELLATION.with(|current| current.borrow().clone())
+    let cancellation = CURRENT_CANCELLATION
+        .with(|current| current.borrow().clone())
         .filter(|_| !crate::exceptions::cancellation_reported());
     let result = if let Some(flag) = cancellation {
         block_on(async {
@@ -755,7 +808,9 @@ pub extern "C" fn ube_task_await_value(ptr: *mut c_void) -> AbiValue {
                 }
             }
         })
-    } else { task.await_result() };
+    } else {
+        task.await_result()
+    };
     // Downward cancellation may complete the awaited child before the flag
     // branch wins. That is still delivery of this callback's cancellation;
     // otherwise a finally await would receive it a second time.
@@ -775,8 +830,11 @@ pub extern "C" fn ube_task_last_error() -> *const std::ffi::c_char {
     })
 }
 
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
 #[no_mangle]
-pub extern "C" fn ube_task_set_error(message: *const std::ffi::c_char) {
+pub unsafe extern "C" fn ube_task_set_error(message: *const std::ffi::c_char) {
     if message.is_null() {
         return;
     }
@@ -829,32 +887,42 @@ pub extern "C" fn ube_task_was_cancelled(ptr: *mut c_void) -> bool {
 #[no_mangle]
 pub extern "C" fn ube_task_timeout(ptr: *mut c_void, timeout_ms: i64) -> *mut c_void {
     if ptr.is_null() {
-        return track_abi_task(spawn_task(|_| async { Err(TaskError::Failed("task handle is null".into())) }));
+        return track_abi_task(spawn_task(|_| async {
+            Err(TaskError::Failed("task handle is null".into()))
+        }));
     }
     if timeout_ms < 0 {
         return track_abi_task(spawn_task(|_| async {
             Err(TaskError::Failed("timeout must not be negative".into()))
         }));
     }
-    let inner = match lookup_task(ptr) { Ok(task) => task, Err(error) => return track_abi_task(spawn_task(|_| async move { Err(error) })) };
+    let inner = match lookup_task(ptr) {
+        Ok(task) => task,
+        Err(error) => return track_abi_task(spawn_task(|_| async move { Err(error) })),
+    };
     let duration = Duration::from_millis(timeout_ms as u64);
-    track_abi_task(spawn_task_impl(move |mut token| async move {
-        let mut result = tokio::select! {
-            biased;
-            _ = token.cancelled() => Err(TaskError::Cancelled),
-            result = tokio::time::timeout(duration, inner.wait_result()) => match result {
-                Ok(result) => result,
-                Err(_) => Err(TaskError::Timeout),
-            },
-        };
-        if matches!(result, Err(TaskError::Cancelled | TaskError::Timeout)) {
-            inner.cancel();
-            if let Err(error) = inner.wait_result().await {
-                if !is_cancel_error(&error) { result = Err(merge_cleanup_error(result.unwrap_err(), error)); }
+    track_abi_task(spawn_task_impl(
+        move |mut token| async move {
+            let mut result = tokio::select! {
+                biased;
+                _ = token.cancelled() => Err(TaskError::Cancelled),
+                result = tokio::time::timeout(duration, inner.wait_result()) => match result {
+                    Ok(result) => result,
+                    Err(_) => Err(TaskError::Timeout),
+                },
+            };
+            if matches!(result, Err(TaskError::Cancelled | TaskError::Timeout)) {
+                inner.cancel();
+                if let Err(error) = inner.wait_result().await {
+                    if !is_cancel_error(&error) {
+                        result = Err(merge_cleanup_error(result.unwrap_err(), error));
+                    }
+                }
             }
-        }
-        result
-    }, true))
+            result
+        },
+        true,
+    ))
 }
 
 /// Called after an unguarded `await` outside an async function: stops the
@@ -865,7 +933,10 @@ pub extern "C" fn ube_task_fail_unhandled() {
     if let Some(error) = error {
         use std::io::Write;
         let _ = std::io::stdout().flush();
-        eprintln!("Ube error: unhandled task failure: {}", error.to_string_lossy());
+        eprintln!(
+            "Ube error: unhandled task failure: {}",
+            error.to_string_lossy()
+        );
         std::process::exit(1);
     }
 }
@@ -912,8 +983,12 @@ pub extern "C" fn ube_channel_create_capacity(capacity: i64) -> *mut UbeChannel 
     channel
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_channel_send(ptr: *mut UbeChannel, val: i64) -> bool {
+pub unsafe extern "C" fn ube_channel_send(ptr: *mut UbeChannel, val: i64) -> bool {
     if ptr.is_null() {
         return false;
     }
@@ -921,11 +996,25 @@ pub extern "C" fn ube_channel_send(ptr: *mut UbeChannel, val: i64) -> bool {
     block_on(channel.send(AbiValue::present(val))).is_ok()
 }
 
+/// # Safety
+/// Non-null pointers must reference live, aligned values of the expected type.
+/// String pointers must be readable and NUL-terminated; output buffers must be
+/// writable for their declared lengths. Callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_channel_send_async(ptr: *mut UbeChannel, val: i64) -> *mut c_void { ube_channel_send_value_async(ptr, val, 1) }
+pub unsafe extern "C" fn ube_channel_send_async(ptr: *mut UbeChannel, val: i64) -> *mut c_void {
+    ube_channel_send_value_async(ptr, val, 1)
+}
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_channel_send_value_async(ptr: *mut UbeChannel, payload: i64, meta: u64) -> *mut c_void {
+pub unsafe extern "C" fn ube_channel_send_value_async(
+    ptr: *mut UbeChannel,
+    payload: i64,
+    meta: u64,
+) -> *mut c_void {
     if ptr.is_null() {
         set_last_task_error("channel handle is null".into());
         return std::ptr::null_mut();
@@ -933,15 +1022,25 @@ pub extern "C" fn ube_channel_send_value_async(ptr: *mut UbeChannel, payload: i6
     let channel = unsafe { (*ptr).channel.clone() };
     track_abi_task(spawn_task(move |_| async move {
         match channel.send(AbiValue { payload, meta }).await {
-            Ok(()) => Ok(AbiValue { payload: 1, meta: 1 | (4 << 8) }),
-            Err(TaskError::ChannelClosed) => Ok(AbiValue { payload: 0, meta: 1 | (4 << 8) }),
+            Ok(()) => Ok(AbiValue {
+                payload: 1,
+                meta: 1 | (4 << 8),
+            }),
+            Err(TaskError::ChannelClosed) => Ok(AbiValue {
+                payload: 0,
+                meta: 1 | (4 << 8),
+            }),
             Err(error) => Err(error),
         }
     }))
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_channel_recv(ptr: *mut UbeChannel) -> i64 {
+pub unsafe extern "C" fn ube_channel_recv(ptr: *mut UbeChannel) -> i64 {
     if ptr.is_null() {
         set_last_task_error("channel handle is null".into());
         return 0;
@@ -963,8 +1062,12 @@ pub extern "C" fn ube_channel_recv(ptr: *mut UbeChannel) -> i64 {
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_channel_recv_async(ptr: *mut UbeChannel) -> *mut c_void {
+pub unsafe extern "C" fn ube_channel_recv_async(ptr: *mut UbeChannel) -> *mut c_void {
     if ptr.is_null() {
         set_last_task_error("channel handle is null".into());
         return std::ptr::null_mut();
@@ -978,15 +1081,24 @@ pub extern "C" fn ube_channel_recv_async(ptr: *mut UbeChannel) -> *mut c_void {
     }))
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_channel_close(ptr: *mut UbeChannel) {
+pub unsafe extern "C" fn ube_channel_close(ptr: *mut UbeChannel) {
     if !ptr.is_null() {
-        unsafe { (&(*ptr).channel).close() };
+        unsafe { (*ptr).channel.close() };
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
+/// The pointer must be owned by the caller and must not be used after this call.
 #[no_mangle]
-pub extern "C" fn ube_channel_dispose(ptr: *mut UbeChannel) {
+pub unsafe extern "C" fn ube_channel_dispose(ptr: *mut UbeChannel) {
     if !ptr.is_null() {
         abi_channel_handles()
             .lock()
@@ -999,12 +1111,17 @@ pub extern "C" fn ube_channel_dispose(ptr: *mut UbeChannel) {
 fn clone_task_list(list_ptr: *mut i8) -> Result<Vec<Task<AbiValue>>, TaskError> {
     let values = crate::collections::snapshot(list_ptr.cast())
         .ok_or_else(|| TaskError::Failed("task list is null".into()))?;
-    values.into_iter().map(|value| lookup_task(value as *mut c_void)).collect()
+    values
+        .into_iter()
+        .map(|value| lookup_task(value as *mut c_void))
+        .collect()
 }
 
 fn combinator_task<F, Fut>(list_ptr: *mut i8, work: F) -> *mut c_void
-where F: FnOnce(Vec<Task<AbiValue>>) -> Fut + Send + 'static,
-      Fut: Future<Output = Result<AbiValue, TaskError>> + Send + 'static {
+where
+    F: FnOnce(Vec<Task<AbiValue>>) -> Fut + Send + 'static,
+    Fut: Future<Output = Result<AbiValue, TaskError>> + Send + 'static,
+{
     let tasks = match clone_task_list(list_ptr) {
         Ok(tasks) => tasks,
         Err(error) => return track_abi_task(spawn_task(|_| async move { Err(error) })),
@@ -1012,22 +1129,36 @@ where F: FnOnce(Vec<Task<AbiValue>>) -> Fut + Send + 'static,
     let children = tasks.clone();
     // Cooperative cancellation keeps the wrapper alive while its child
     // callbacks run finally blocks. It only completes after every child joins.
-    let task = spawn_task_impl(move |mut token| async move {
-        let mut outcome = tokio::select! {
-            biased;
-            _ = token.cancelled() => Err(TaskError::Cancelled),
-            result = work(tasks) => result,
-        };
-        for child in &children { child.cancel(); }
-        for child in &children {
-            if let Err(error) = child.wait_result().await {
-                if child.cancelled_flag.load(Ordering::Acquire) && !is_cancel_error(&error) && outcome.as_ref().err().is_none_or(|primary| !same_task_error(primary, &error)) {
-                    outcome = Err(match outcome { Ok(_) => error, Err(primary) => merge_cleanup_error(primary, error) });
+    let task = spawn_task_impl(
+        move |mut token| async move {
+            let mut outcome = tokio::select! {
+                biased;
+                _ = token.cancelled() => Err(TaskError::Cancelled),
+                result = work(tasks) => result,
+            };
+            for child in &children {
+                child.cancel();
+            }
+            for child in &children {
+                if let Err(error) = child.wait_result().await {
+                    if child.cancelled_flag.load(Ordering::Acquire)
+                        && !is_cancel_error(&error)
+                        && outcome
+                            .as_ref()
+                            .err()
+                            .is_none_or(|primary| !same_task_error(primary, &error))
+                    {
+                        outcome = Err(match outcome {
+                            Ok(_) => error,
+                            Err(primary) => merge_cleanup_error(primary, error),
+                        });
+                    }
                 }
             }
-        }
-        outcome
-    }, true);
+            outcome
+        },
+        true,
+    );
     track_abi_task(task)
 }
 
@@ -1036,8 +1167,13 @@ pub extern "C" fn ube_task_all_async(list_ptr: *mut i8) -> *mut c_void {
     combinator_task(list_ptr, |tasks| async move {
         let values = Task::all(tasks).await?;
         let list = crate::collections::ube_list_create();
-        for value in values { crate::collections::ube_list_add(list, value.payload); }
-        Ok(AbiValue { payload: list as usize as i64, meta: 1 | (7 << 8) })
+        for value in values {
+            crate::collections::ube_list_add(list, value.payload);
+        }
+        Ok(AbiValue {
+            payload: list as usize as i64,
+            meta: 1 | (7 << 8),
+        })
     })
 }
 #[no_mangle]
@@ -1052,50 +1188,89 @@ pub extern "C" fn ube_task_race_async(list_ptr: *mut i8) -> *mut c_void {
 // Settled results retain the full transport value and original exception.
 struct SettledOutcome(Result<AbiValue, TaskError>);
 fn settled_handles() -> &'static StdMutex<std::collections::HashMap<usize, Box<SettledOutcome>>> {
-    static HANDLES: OnceLock<StdMutex<std::collections::HashMap<usize, Box<SettledOutcome>>>> = OnceLock::new();
+    static HANDLES: OnceLock<StdMutex<std::collections::HashMap<usize, Box<SettledOutcome>>>> =
+        OnceLock::new();
     HANDLES.get_or_init(Default::default)
 }
 fn outcome(handle: *mut c_void) -> Result<AbiValue, TaskError> {
-    settled_handles().lock().unwrap().get(&(handle as usize))
+    settled_handles()
+        .lock()
+        .unwrap()
+        .get(&(handle as usize))
         .map(|value| value.0.clone())
         .unwrap_or_else(|| Err(TaskError::Failed("invalid task outcome".into())))
 }
 #[no_mangle]
-pub extern "C" fn ube_task_outcome_succeeded(handle: *mut c_void) -> bool { outcome(handle).is_ok() }
+pub extern "C" fn ube_task_outcome_succeeded(handle: *mut c_void) -> bool {
+    outcome(handle).is_ok()
+}
 #[no_mangle]
-pub extern "C" fn ube_task_outcome_value(handle: *mut c_void) -> i64 { typed_outcome(handle, &[0, 1, 2, 3]).payload }
+pub extern "C" fn ube_task_outcome_value(handle: *mut c_void) -> i64 {
+    typed_outcome(handle, &[0, 1, 2, 3]).payload
+}
 fn typed_outcome(handle: *mut c_void, kinds: &[u64]) -> AbiValue {
     let result = outcome(handle).and_then(|value| {
-        if value.meta != 0 && kinds.contains(&(value.meta >> 8)) { Ok(value) }
-        else { Err(TaskError::Failed("task outcome requires a matching value accessor".into())) }
+        if value.meta != 0 && kinds.contains(&(value.meta >> 8)) {
+            Ok(value)
+        } else {
+            Err(TaskError::Failed(
+                "task outcome requires a matching value accessor".into(),
+            ))
+        }
     });
     task_value(result)
 }
 #[no_mangle]
-pub extern "C" fn ube_task_outcome_bool(handle: *mut c_void) -> bool { typed_outcome(handle, &[4]).payload != 0 }
+pub extern "C" fn ube_task_outcome_bool(handle: *mut c_void) -> bool {
+    typed_outcome(handle, &[4]).payload != 0
+}
 #[no_mangle]
-pub extern "C" fn ube_task_outcome_decimal(handle: *mut c_void) -> f64 { f64::from_bits(typed_outcome(handle, &[5]).payload as u64) }
+pub extern "C" fn ube_task_outcome_decimal(handle: *mut c_void) -> f64 {
+    f64::from_bits(typed_outcome(handle, &[5]).payload as u64)
+}
 #[no_mangle]
-pub extern "C" fn ube_task_outcome_string(handle: *mut c_void) -> *const std::ffi::c_char { typed_outcome(handle, &[6]).payload as *const _ }
+pub extern "C" fn ube_task_outcome_string(handle: *mut c_void) -> *const std::ffi::c_char {
+    typed_outcome(handle, &[6]).payload as *const _
+}
 #[no_mangle]
 pub extern "C" fn ube_task_outcome_error(handle: *mut c_void) -> *mut c_void {
     match outcome(handle) {
         Ok(_) => std::ptr::null_mut(),
         Err(error) => {
-            let record = match error { TaskError::Exception(record) => record, other => crate::exceptions::generic(other.to_string()) };
+            let record = match error {
+                TaskError::Exception(record) => record,
+                other => crate::exceptions::generic(other.to_string()),
+            };
             crate::exceptions::ube_exception_object(record as *mut c_void)
         }
     }
 }
+/// # Safety
+/// Non-null pointers must reference live, aligned values of the expected type.
+/// String pointers must be readable and NUL-terminated; output buffers must be
+/// writable for their declared lengths. Callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_task_outcomes_len(list: *mut crate::collections::UbeList) -> i32 {
+pub unsafe extern "C" fn ube_task_outcomes_len(list: *mut crate::collections::UbeList) -> i32 {
     crate::collections::ube_list_len(list) as i32
 }
+/// # Safety
+/// Non-null pointers must reference live, aligned values of the expected type.
+/// String pointers must be readable and NUL-terminated; output buffers must be
+/// writable for their declared lengths. Callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_task_outcomes_get(list: *mut crate::collections::UbeList, index: i32) -> *mut c_void {
+pub unsafe extern "C" fn ube_task_outcomes_get(
+    list: *mut crate::collections::UbeList,
+    index: i32,
+) -> *mut c_void {
     let handle = crate::collections::ube_list_get(list, index as i64) as *mut c_void;
-    if !settled_handles().lock().unwrap().contains_key(&(handle as usize)) {
-        task_value(Err(TaskError::Failed("task outcome index out of bounds".into())));
+    if !settled_handles()
+        .lock()
+        .unwrap()
+        .contains_key(&(handle as usize))
+    {
+        task_value(Err(TaskError::Failed(
+            "task outcome index out of bounds".into(),
+        )));
         return std::ptr::null_mut();
     }
     handle
@@ -1111,17 +1286,28 @@ pub extern "C" fn ube_task_all_settled_async(list_ptr: *mut i8) -> *mut c_void {
             settled_handles().lock().unwrap().insert(handle, entry);
             crate::collections::ube_list_add(list, handle as i64);
         }
-        Ok(AbiValue { payload: list as usize as i64, meta: 1 | (7 << 8) })
+        Ok(AbiValue {
+            payload: list as usize as i64,
+            meta: 1 | (7 << 8),
+        })
     })
 }
 #[no_mangle]
-pub extern "C" fn ube_task_all(list: *mut i8) -> *mut i8 { ube_task_await(ube_task_all_async(list)) as *mut i8 }
+pub extern "C" fn ube_task_all(list: *mut i8) -> *mut i8 {
+    ube_task_await(ube_task_all_async(list)) as *mut i8
+}
 #[no_mangle]
-pub extern "C" fn ube_task_any(list: *mut i8) -> i64 { ube_task_await(ube_task_any_async(list)) }
+pub extern "C" fn ube_task_any(list: *mut i8) -> i64 {
+    ube_task_await(ube_task_any_async(list))
+}
 #[no_mangle]
-pub extern "C" fn ube_task_race(list: *mut i8) -> i64 { ube_task_await(ube_task_race_async(list)) }
+pub extern "C" fn ube_task_race(list: *mut i8) -> i64 {
+    ube_task_await(ube_task_race_async(list))
+}
 #[no_mangle]
-pub extern "C" fn ube_task_all_settled(list: *mut i8) -> *mut i8 { ube_task_await(ube_task_all_settled_async(list)) as *mut i8 }
+pub extern "C" fn ube_task_all_settled(list: *mut i8) -> *mut i8 {
+    ube_task_await(ube_task_all_settled_async(list)) as *mut i8
+}
 
 #[no_mangle]
 pub extern "C" fn ube_task_dispose(ptr: *mut c_void) {
@@ -1132,12 +1318,23 @@ pub fn ube_concurrency_cleanup() {
     loop {
         let tasks: Vec<_> = {
             let handles = abi_task_handles().lock().unwrap();
-            handles.iter().map(|(handle, task)| (*handle, task.clone())).collect()
+            handles
+                .iter()
+                .map(|(handle, task)| (*handle, task.clone()))
+                .collect()
         };
-        if tasks.is_empty() { break; }
-        for (_, task) in &tasks { task.cancel(); }
-        for (_, task) in &tasks { let _ = task.await_result(); }
-        for (handle, _) in tasks { ube_task_dispose(handle as *mut c_void); }
+        if tasks.is_empty() {
+            break;
+        }
+        for (_, task) in &tasks {
+            task.cancel();
+        }
+        for (_, task) in &tasks {
+            let _ = task.await_result();
+        }
+        for (handle, _) in tasks {
+            ube_task_dispose(handle as *mut c_void);
+        }
     }
     settled_handles().lock().unwrap().clear();
     let channels = std::mem::take(
@@ -1151,17 +1348,38 @@ pub fn ube_concurrency_cleanup() {
     }
 }
 
-
 #[no_mangle]
-pub extern "C" fn ube_task_context_set_value(ptr: *mut c_void, index: i64, payload: i64, meta: u64) {
-    if ptr.is_null() || index < 0 { return; }
+pub extern "C" fn ube_task_context_set_value(
+    ptr: *mut c_void,
+    index: i64,
+    payload: i64,
+    meta: u64,
+) {
+    if ptr.is_null() || index < 0 {
+        return;
+    }
     let context = unsafe { &mut *(ptr as *mut UbeTaskContext) };
-    if let Some(slot) = context.values.get_mut(index as usize) { *slot = AbiValue { payload, meta }; }
+    if let Some(slot) = context.values.get_mut(index as usize) {
+        *slot = AbiValue { payload, meta };
+    }
 }
+/// # Safety
+/// Non-null pointers must reference live, aligned values of the expected type.
+/// String pointers must be readable and NUL-terminated; output buffers must be
+/// writable for their declared lengths. Callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_task_context_get_value(ptr: *mut c_void, index: i64) -> AbiValue {
-    if ptr.is_null() || index < 0 { return AbiValue::default(); }
-    unsafe { (&(*(ptr as *const UbeTaskContext)).values).get(index as usize).copied().unwrap_or_default() }
+pub unsafe extern "C" fn ube_task_context_get_value(ptr: *mut c_void, index: i64) -> AbiValue {
+    if ptr.is_null() || index < 0 {
+        return AbiValue::default();
+    }
+    unsafe {
+        let context = &*(ptr as *const UbeTaskContext);
+        context
+            .values
+            .get(index as usize)
+            .copied()
+            .unwrap_or_default()
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -1179,7 +1397,10 @@ mod tests {
         assert!(!ube_task_cancel(task));
         assert_eq!(ube_task_await(task), 0);
         let error = crate::exceptions::take_pending();
-        assert_eq!(crate::exceptions::message(error), "invalid or disposed task handle");
+        assert_eq!(
+            crate::exceptions::message(error),
+            "invalid or disposed task handle"
+        );
         assert_eq!(ube_task_await(another), 7);
         ube_task_dispose(another);
     }
@@ -1209,11 +1430,13 @@ mod tests {
             let record = crate::exceptions::take_pending();
             assert_ne!(record, 0);
             assert_eq!(crate::exceptions::message(record), "task was cancelled");
-        }).join().unwrap();
+        })
+        .join()
+        .unwrap();
     }
 
     extern "C" fn failing_ube_callback(_: *mut c_void) -> i64 {
-        ube_task_set_error(b"task failed\0".as_ptr().cast());
+        unsafe { ube_task_set_error(c"task failed".as_ptr()) };
         0
     }
 
@@ -1230,31 +1453,31 @@ mod tests {
     fn ffi_channel_is_typed_at_the_compiler_abi_and_close_is_observable() {
         let channel = ube_channel_create_capacity(1);
         assert!(!channel.is_null());
-        assert!(ube_channel_send(channel, 27));
-        ube_channel_close(channel);
-        assert_eq!(ube_channel_recv(channel), 27);
-        assert_eq!(ube_channel_recv(channel), 0);
+        assert!(unsafe { ube_channel_send(channel, 27) });
+        unsafe { ube_channel_close(channel) };
+        assert_eq!(unsafe { ube_channel_recv(channel) }, 27);
+        assert_eq!(unsafe { ube_channel_recv(channel) }, 0);
         let error = unsafe { std::ffi::CStr::from_ptr(ube_task_last_error()) };
         assert_eq!(error.to_str().unwrap(), "channel is closed");
-        assert!(!ube_channel_send(channel, 28));
-        ube_channel_dispose(channel);
+        assert!(!unsafe { ube_channel_send(channel, 28) });
+        unsafe { ube_channel_dispose(channel) };
     }
 
     #[test]
     fn ffi_async_channel_operations_return_before_the_operation_can_finish() {
         let channel = ube_channel_create_capacity(1);
-        let receive = ube_channel_recv_async(channel);
+        let receive = unsafe { ube_channel_recv_async(channel) };
         assert!(!receive.is_null());
-        assert!(ube_channel_send(channel, 73));
+        assert!(unsafe { ube_channel_send(channel, 73) });
         assert_eq!(ube_task_await(receive), 73);
         ube_task_dispose(receive);
 
-        let send = ube_channel_send_async(channel, 99);
+        let send = unsafe { ube_channel_send_async(channel, 99) };
         assert!(!send.is_null());
         assert_eq!(ube_task_await(send), 1);
-        assert_eq!(ube_channel_recv(channel), 99);
+        assert_eq!(unsafe { ube_channel_recv(channel) }, 99);
         ube_task_dispose(send);
-        ube_channel_dispose(channel);
+        unsafe { ube_channel_dispose(channel) };
     }
 
     #[test]
@@ -1315,7 +1538,10 @@ mod tests {
             block_on(Task::<i64>::race(Vec::new())),
             Err(TaskError::NoTasks)
         );
-        assert_eq!(block_on(Task::<i64>::all(Vec::new())).unwrap(), Vec::<i64>::new());
+        assert_eq!(
+            block_on(Task::<i64>::all(Vec::new())).unwrap(),
+            Vec::<i64>::new()
+        );
 
         let panicked = spawn_task::<i64, _, _>(|_| async { panic!("test panic") });
         assert_eq!(
@@ -1350,21 +1576,35 @@ mod tests {
         let completed = ube_task_completed_value(42, 1);
         assert!(ube_task_is_completed(completed));
         assert!(!ube_task_was_cancelled(completed));
-        assert_eq!(ube_task_await_value(completed), AbiValue { payload: 42, meta: 1 });
+        assert_eq!(
+            ube_task_await_value(completed),
+            AbiValue {
+                payload: 42,
+                meta: 1
+            }
+        );
 
         let failed = ube_task_failed(crate::exceptions::generic("expected".into()) as *mut c_void);
         assert!(ube_task_is_completed(failed));
         assert_eq!(ube_task_await_value(failed), AbiValue::default());
-        assert_eq!(crate::exceptions::message(crate::exceptions::take_pending()), "expected");
+        assert_eq!(
+            crate::exceptions::message(crate::exceptions::take_pending()),
+            "expected"
+        );
 
         let delayed = ube_task_delay(10_000);
         assert!(!ube_task_is_completed(delayed));
         assert!(ube_task_cancel(delayed));
         assert!(ube_task_was_cancelled(delayed));
         assert_eq!(ube_task_await_value(delayed), AbiValue::default());
-        assert_eq!(crate::exceptions::message(crate::exceptions::take_pending()), "task was cancelled");
+        assert_eq!(
+            crate::exceptions::message(crate::exceptions::take_pending()),
+            "task was cancelled"
+        );
 
-        for task in [completed, failed, delayed] { ube_task_dispose(task); }
+        for task in [completed, failed, delayed] {
+            ube_task_dispose(task);
+        }
     }
 
     #[test]
@@ -1442,7 +1682,7 @@ mod tests {
     #[test]
     fn ffi_timeout_wraps_any_task() {
         let channel = ube_channel_create_capacity(1);
-        let receive = ube_channel_recv_async(channel);
+        let receive = unsafe { ube_channel_recv_async(channel) };
         let timed = ube_task_timeout(receive, 10);
         assert_eq!(ube_task_await(timed), 0);
         assert!(!ube_task_last_error().is_null());
@@ -1453,7 +1693,7 @@ mod tests {
         assert_eq!(ube_task_await(quick), 5);
         assert!(ube_task_last_error().is_null());
         assert!(!ube_task_propagate_error());
-        ube_channel_close(channel);
+        unsafe { ube_channel_close(channel) };
     }
 }
 
@@ -1462,14 +1702,22 @@ mod tagged_transport_tests {
     use super::*;
 
     extern "C" fn echo(context: *mut c_void) -> AbiValue {
-        ube_task_context_get_value(context, 0)
+        unsafe { ube_task_context_get_value(context, 0) }
     }
 
     #[test]
     fn tagged_ffi_preserves_presence_and_all_payload_bits() {
         assert_eq!(std::mem::size_of::<AbiValue>(), 16);
         // Includes signed limits, negative zero, infinity, and a NaN payload.
-        for payload in [0, 1, -1, i64::MIN, i64::MAX, 0x7ff0000000000000, 0x7ff8000000000042] {
+        for payload in [
+            0,
+            1,
+            -1,
+            i64::MIN,
+            i64::MAX,
+            0x7ff0000000000000,
+            0x7ff8000000000042,
+        ] {
             for meta in [0, 1] {
                 let expected = AbiValue { payload, meta };
                 let context = ube_task_context_create(1);
@@ -1480,14 +1728,20 @@ mod tagged_transport_tests {
                 assert_eq!(crate::exceptions::take_pending(), 0);
                 ube_task_dispose(task);
                 let channel = ube_channel_create_capacity(1);
-                let send = ube_channel_send_value_async(channel, payload, meta);
-                assert_eq!(ube_task_await_value(send), AbiValue { payload: 1, meta: 1 | (4 << 8) });
-                let receive = ube_channel_recv_async(channel);
+                let send = unsafe { ube_channel_send_value_async(channel, payload, meta) };
+                assert_eq!(
+                    ube_task_await_value(send),
+                    AbiValue {
+                        payload: 1,
+                        meta: 1 | (4 << 8)
+                    }
+                );
+                let receive = unsafe { ube_channel_recv_async(channel) };
                 assert_eq!(ube_task_await_value(receive), expected);
                 assert_eq!(crate::exceptions::take_pending(), 0);
                 ube_task_dispose(send);
                 ube_task_dispose(receive);
-                ube_channel_dispose(channel);
+                unsafe { ube_channel_dispose(channel) };
             }
         }
     }

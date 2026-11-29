@@ -360,7 +360,8 @@ fn main() {
     }
     if command == "cache" {
         if let Err(error) = ube_runtime::cache::command(&args[2..]) {
-            eprintln!("Error: {error}"); process::exit(1);
+            eprintln!("Error: {error}");
+            process::exit(1);
         }
         return;
     }

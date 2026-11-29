@@ -17,7 +17,8 @@ impl Directory {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&path).expect("create isolated SQLite E2E directory");
-        fs::write(path.join(".gitignore"), ".build/\n").expect("configure isolated build directory");
+        fs::write(path.join(".gitignore"), ".build/\n")
+            .expect("configure isolated build directory");
         Self(path)
     }
 }
@@ -207,8 +208,8 @@ class App {
         try {
             users.migrate()
             users.migrate()
-            users.create(User(1L, `Robert'); DROP TABLE users; --`, true, null, null, null, null, null))
-            users.create(User(2L, 'Ube 🍠', false, 42, 5000000000L, 1.5, true, 'ube@example.test'))
+            users.create(new User(1L, `Robert'); DROP TABLE users; --`, true, null, null, null, null, null))
+            users.create(new User(2L, 'Ube 🍠', false, 42, 5000000000L, 1.5, true, 'ube@example.test'))
             final user = users.get(1L)
             print(user.name())
             print(user.age() ?? -1)
@@ -217,7 +218,7 @@ class App {
             user.active(false)
             print(users.save(user))
             print(users.find(99L) == null)
-            final found = users.find(1L) ?? User(0L, 'missing', false, null, null, null, null, null)
+            final found = users.find(1L) ?? new User(0L, 'missing', false, null, null, null, null, null)
             print(found.name())
             try { users.get(99L) } catch (SQLError err) { print('missing caught') }
 
@@ -240,7 +241,7 @@ class App {
             final tx = db.begin()
             final transactional = users.using(tx)
             try {
-                transactional.create(User(3L, 'rolled back', true, null, null, null, null, null))
+                transactional.create(new User(3L, 'rolled back', true, null, null, null, null, null))
                 final params = SQLParams.create()
                 try { tx.execute(`UPDATE users SET name = 'raw SQL in same transaction' WHERE id = 3`, params) }
                 finally { params.close() }
@@ -252,13 +253,13 @@ class App {
             final committed = db.begin()
             final committedUsers = users.using(committed)
             try {
-                committedUsers.create(User(4L, 'committed', true, null, null, null, null, null))
+                committedUsers.create(new User(4L, 'committed', true, null, null, null, null, null))
                 committed.commit()
                 try { committedUsers.get(4L) } catch (SQLError err) { print('finished transaction rejected') }
             } finally { committedUsers.close() committed.close() }
             print(users.get(4L).name())
             print(users.delete(4L))
-            print(users.save(User(99L, 'not inserted', true, null, null, null, null, null)))
+            print(users.save(new User(99L, 'not inserted', true, null, null, null, null, null)))
             print(this.countUsers(users))
 
             final other = SQL.open('sqlite::memory:')
@@ -294,7 +295,7 @@ class App {
                     }
                 } finally { rows.close() }
                 query.limit(1).offset(1)
-                final first = query.first() ?? User(0L, 'missing', false, null, null, null, null, null)
+                final first = query.first() ?? new User(0L, 'missing', false, null, null, null, null, null)
                 print(first.name())
                 query.limit(0)
                 print(query.first() == null)
@@ -330,13 +331,13 @@ class App {
         final lines = Orm.model(db, Line, 'lines')
         try {
             users.migrate() orders.migrate() lines.migrate()
-            users.create(User(1L,'Ada',null))
-            users.create(User(2L,'Grace',1L))
-            users.create(User(3L,'Lin',1L))
-            orders.create(Order(10L,1L,'paid'))
-            orders.create(Order(11L,1L,'pending'))
-            orders.create(Order(12L,2L,'paid'))
-            lines.create(Line(100L,10L))
+            users.create(new User(1L,'Ada',null))
+            users.create(new User(2L,'Grace',1L))
+            users.create(new User(3L,'Lin',1L))
+            orders.create(new Order(10L,1L,'paid'))
+            orders.create(new Order(11L,1L,'pending'))
+            orders.create(new Order(12L,2L,'paid'))
+            lines.create(new Line(100L,10L))
             final base = users.query()
             final paid = base.join(orders,'o','id','userId').where('o.status','=','paid').orderBy('id','asc')
             try {
@@ -347,16 +348,16 @@ class App {
                 final lineQuery = paid.join(lines,'line','o.id','orderId')
                 try {
                     print(lineQuery.count())
-                    final first = lineQuery.first() ?? User(0L,'missing',null)
+                    final first = lineQuery.first() ?? new User(0L,'missing',null)
                     print(first.name())
                 } finally { lineQuery.close() }
                 paid.offset(1).limit(1)
-                final first = paid.first() ?? User(0L,'missing',null)
+                final first = paid.first() ?? new User(0L,'missing',null)
                 print(first.name())
             } finally { paid.close() }
             final unmatched = base.leftJoin(orders,'o','id','userId').whereNull('o.id')
             try {
-                final row = unmatched.first() ?? User(0L,'missing',null)
+                final row = unmatched.first() ?? new User(0L,'missing',null)
                 print(row.name())
             } finally { unmatched.close() }
             final managers = base.join(users,'manager','managerId','id').where('manager.name','=','Ada')
@@ -368,7 +369,7 @@ class App {
             final txOrders = orders.using(tx)
             final txBase = txUsers.query()
             try {
-                txOrders.create(Order(13L,3L,'paid'))
+                txOrders.create(new Order(13L,3L,'paid'))
                 final joined = txBase.join(txOrders,'o','id','userId')
                 try { print(joined.count()) } finally { joined.close() }
                 try { txBase.join(orders,'other','id','userId') }
@@ -394,7 +395,10 @@ class App {
 #[test]
 fn model_free_queries_project_bind_clone_and_share_transactions() {
     let directory = Directory::new();
-    let executable = compile(&directory.0, "builder", r#"
+    let executable = compile(
+        &directory.0,
+        "builder",
+        r#"
 class App {
     SQLQuery activeUsers(SQL db) { return db.table('users').where('active', '=', true) }
     start() {
@@ -462,7 +466,8 @@ class App {
         } finally { detached.close() finalQuery.close() params.close() db.close() }
     }
 }
-"#);
+"#,
+    );
     run(&executable, &directory.0, "2\nSELECT \"users\".\"name\", \"score\" FROM \"users\" WHERE \"active\" = ? ORDER BY \"id\" DESC LIMIT 1 OFFSET 1\n2\nAda\n1.5\n2\n1\nAda\n0\n1\n2\n0\noperator rejected\ndirection rejected\nlimit rejected\noffset rejected\nidentifier rejected\n3\nclosed query rejected\n3\n4\nfinished transaction rejected\n3\n3\nclosed connection rejected\n");
 }
 
@@ -470,7 +475,7 @@ class App {
 fn query_builder_signatures_reject_invalid_calls() {
     use ube_compiler::{Lexer, Parser, TypeChecker};
     for statement in [
-        "final query = SQLQuery()",
+        "final query = new SQLQuery()",
         "final query = SQL.table('users')",
         "final query = db.table(1)",
         "final query = db.table('users').select(['id'])",
@@ -480,19 +485,31 @@ fn query_builder_signatures_reject_invalid_calls() {
         "final query = db.table('users').where('id', '=')",
         "final query = db.table('users').limit(1.5)",
     ] {
-        let source = format!("class App {{ start() {{ final db = SQL.open('sqlite::memory:') {statement} }} }}");
+        let source = format!(
+            "class App {{ start() {{ final db = SQL.open('sqlite::memory:') {statement} }} }}"
+        );
         let mut parser = Parser::new(Lexer::new(&source));
         let program = parser.parse_program();
-        assert!(parser.diagnostics.is_empty(), "{statement}: {:?}", parser.diagnostics);
+        assert!(
+            parser.diagnostics.is_empty(),
+            "{statement}: {:?}",
+            parser.diagnostics
+        );
         let mut checker = TypeChecker::new();
-        assert!(!checker.check_program(&program), "invalid call accepted: {statement}");
+        assert!(
+            !checker.check_program(&program),
+            "invalid call accepted: {statement}"
+        );
     }
 }
 
 #[test]
 fn orm_groups_projections_and_aggregates_execute_with_typed_queries() {
     let directory = Directory::new();
-    let executable = compile(&directory.0, "orm-extended", r#"
+    let executable = compile(
+        &directory.0,
+        "orm-extended",
+        r#"
 class User(long id, string name, bool active, decimal? score, string? email)
 class Order(long id, long userId, decimal amount)
 class App {
@@ -503,11 +520,11 @@ class App {
         final orders = Orm.model(db, Order, 'orders')
         try {
             users.migrate() orders.migrate()
-            users.create(User(1L, 'Ada', true, 10.0, null))
-            users.create(User(2L, 'Lin', true, 20.0, 'lin@example.test'))
-            users.create(User(3L, 'Grace', false, 30.0, null))
-            users.create(User(4L, 'Eve', false, null, 'eve@example.test'))
-            orders.create(Order(1L, 1L, 5.0)) orders.create(Order(2L, 1L, 15.0))
+            users.create(new User(1L, 'Ada', true, 10.0, null))
+            users.create(new User(2L, 'Lin', true, 20.0, 'lin@example.test'))
+            users.create(new User(3L, 'Grace', false, 30.0, null))
+            users.create(new User(4L, 'Eve', false, null, 'eve@example.test'))
+            orders.create(new Order(1L, 1L, 5.0)) orders.create(new Order(2L, 1L, 15.0))
             final names = users.query().where('name', '=', 'Ada').orWhere('name', '=', 'Grace')
             final nested = users.query().whereGroup(names).orWhere('name', '=', 'Lin')
             final active = users.query().where('active', '=', true).whereGroup(nested).orderBy('id', 'asc')
@@ -529,7 +546,7 @@ class App {
                     try { print(empty.rowCount()) } finally { empty.close() }
                     print(projection.count())
                 } finally { projection.close() }
-                final unchanged = active.first() ?? User(0L, 'missing', false, null, null)
+                final unchanged = active.first() ?? new User(0L, 'missing', false, null, null)
                 print(unchanged.name())
             } finally { active.close() nested.close() names.close() }
 
@@ -568,7 +585,7 @@ class App {
             final txUsers = users.using(tx)
             final txQuery = txUsers.query()
             try {
-                txUsers.create(User(5L, 'Temporary', true, 40.0, null))
+                txUsers.create(new User(5L, 'Temporary', true, 40.0, null))
                 print(txQuery.sum('score'))
                 tx.rollback()
                 try { txQuery.sum('score') } catch (SQLError e) { print('finished transaction rejected') }
@@ -588,7 +605,8 @@ class App {
         } finally { orders.close() users.close() db.close() }
     }
 }
-"#);
+"#,
+    );
     run(&executable, &directory.0, "2\n2\nAda\nLin\n2\nAda\ntrue\nLin\nfalse\n0\n2\nAda\n60\n20\n10\n2.5\n1\n4\nAda\nLin\n3\n2\n4\nnull\nnull\nnull\nnull\n0\nnull\nnull\n2\n2\n3\n20\n15\n2\n5\nLin\nGrace\nEve\n100\nfinished transaction rejected\nempty group rejected\nforeign group rejected\nprojection rejected\n4\n");
 }
 
@@ -613,8 +631,15 @@ fn orm_rejects_invalid_projection_group_and_aggregate_types() {
         let source = format!("class User(long id, string name, bool active) class App {{ useLong(long value) {{}} start() {{ final db = SQL.open('sqlite::memory:') final users = Orm.model(db, User, 'users') final query = users.query() {statement} }} }}");
         let mut parser = Parser::new(Lexer::new(&source));
         let program = parser.parse_program();
-        assert!(parser.diagnostics.is_empty(), "{statement}: {:?}", parser.diagnostics);
+        assert!(
+            parser.diagnostics.is_empty(),
+            "{statement}: {:?}",
+            parser.diagnostics
+        );
         let mut checker = TypeChecker::new();
-        assert!(!checker.check_program(&program), "invalid call accepted: {statement}");
+        assert!(
+            !checker.check_program(&program),
+            "invalid call accepted: {statement}"
+        );
     }
 }

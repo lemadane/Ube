@@ -383,18 +383,14 @@ pub extern "C" fn ube_sql_params_add_bool(h: Handle, v: bool) {
 }
 #[no_mangle]
 pub extern "C" fn ube_sql_params_add_string(h: Handle, v: *const c_char) {
-    run(|| push(h, Param::Text(text(v)?.into())))
+    run(|| push(h, Param::Text(text(v)?)))
 }
 #[no_mangle]
 pub extern "C" fn ube_sql_params_add_blob_hex(h: Handle, v: *const c_char) {
     run(|| {
         push(
             h,
-            Param::Blob(
-                hex::decode(text(v)?)
-                    .map_err(|_| "invalid blob hex")?
-                    .into(),
-            ),
+            Param::Blob(hex::decode(text(v)?).map_err(|_| "invalid blob hex")?),
         )
     })
 }
@@ -706,7 +702,13 @@ fn execute(
     let params = parameters(params)?; // Snapshot: later mutations never affect in-flight queries.
     execute_owned(h, sql, params, query, tx)
 }
-fn execute_owned(h: Handle, sql: String, params: Vec<Param>, query: bool, tx: bool) -> Result<Outcome> {
+fn execute_owned(
+    h: Handle,
+    sql: String,
+    params: Vec<Param>,
+    query: bool,
+    tx: bool,
+) -> Result<Outcome> {
     let id = h as usize;
     if tx {
         let transaction = transaction(id)?;
@@ -873,11 +875,15 @@ fn savepoint(h: Handle, name: *const c_char, command: &'static str) -> Result<()
         }
         let mut guard = tx.inner.lock().await;
         let inner = guard.as_mut().ok_or("transaction has already finished")?;
-        let result =
-            tokio::time::timeout(tx.client.timeout, sqlx::query(&sql).execute(&mut **inner))
-                .await
-                .map_err(|_| "savepoint operation timed out".to_owned())
-                .and_then(|r| r.map(|_| ()).map_err(db_error));
+        // MySQL does not support savepoint commands in prepared statements.
+        // The command is fixed and the identifier is quoted for this dialect.
+        let result = tokio::time::timeout(
+            tx.client.timeout,
+            sqlx::Executor::execute(&mut **inner, sql.as_str()),
+        )
+        .await
+        .map_err(|_| "savepoint operation timed out".to_owned())
+        .and_then(|r| r.map(|_| ()).map_err(db_error));
         if result.is_err() {
             if let Some(inner) = guard.take() {
                 let _ = tokio::time::timeout(tx.client.timeout, inner.rollback()).await;
@@ -1645,14 +1651,24 @@ mod tests {
         ok();
         ube_sql_result_close(r);
         ube_sql_params_clear(p.0);
+        if !pg {
+            // A bare MySQL parameter has string metadata. Round-trip binary
+            // values through a BLOB column so SQLx can identify their type.
+            exec(db.0, "CREATE TABLE ube_sql_blob(data BLOB)", p.0);
+            ube_sql_params_add_blob_hex(p.0, c("0001ff").as_ptr());
+            exec(db.0, "INSERT INTO ube_sql_blob VALUES (?)", p.0);
+            ube_sql_params_clear(p.0);
+        }
         ube_sql_params_add_long(p.0, 5_000_000_000);
         ube_sql_params_add_decimal(p.0, 1.25);
         ube_sql_params_add_bool(p.0, true);
-        ube_sql_params_add_blob_hex(p.0, c("0001ff").as_ptr());
+        if pg {
+            ube_sql_params_add_blob_hex(p.0, c("0001ff").as_ptr());
+        }
         let query = if pg {
             "SELECT $1::BIGINT AS large, $2::DOUBLE PRECISION AS score, $3::BOOLEAN AS flag, $4::BYTEA AS data"
         } else {
-            "SELECT CAST(? AS SIGNED) AS large, (? + 0e0) AS score, CAST(? AS SIGNED) AS flag, ? AS data"
+            "SELECT CAST(? AS SIGNED) AS large, (? + 0e0) AS score, CAST(? AS SIGNED) AS flag, data FROM ube_sql_blob"
         };
         let r = ube_sql_query(db.0, c(query).as_ptr(), p.0);
         ok();
@@ -1664,6 +1680,9 @@ mod tests {
         ok();
         ube_sql_result_close(r);
         ube_sql_params_clear(p.0);
+        if !pg {
+            exec(db.0, "DROP TABLE ube_sql_blob", p.0);
+        }
         // A shared client accepts simultaneous calls without holding the global handle lock across IO.
         let workers = (0..8)
             .map(|_| {

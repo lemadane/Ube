@@ -36,7 +36,10 @@ fn spelling(t: &TypeSpec) -> String {
         TypeSpec::Generic(n, t) => format!("({n} of {})", spelling(t)),
         TypeSpec::Applied(n, ts) => format!(
             "({n} of {})",
-            ts.iter().map(spelling).collect::<Vec<_>>().join(if n == "Map" { ":" } else { "," })
+            ts.iter()
+                .map(spelling)
+                .collect::<Vec<_>>()
+                .join(if n == "Map" { ":" } else { "," })
         ),
         TypeSpec::Union(ts) => ts.iter().map(spelling).collect::<Vec<_>>().join(" | "),
         TypeSpec::Function {
@@ -141,7 +144,7 @@ pub fn expand(program: &Program) -> (Program, Vec<Diagnostic>) {
     for item in parse_generated(
         r#"
 class UbeMapEntry<K,V>(K key, var V value)
-class UbeTypedMap<K,V>(var (List of (UbeMapEntry of K,V)) entries = (List of (UbeMapEntry of K,V))()) {
+class UbeTypedMap<K,V>(var (List of (UbeMapEntry of K,V)) entries = new (List of (UbeMapEntry of K,V))()) {
     int length() { return this.entries().length() }
     bool containsKey(K key) {
         each entry in this.entries() { if entry.key() == key { return true } }
@@ -153,7 +156,7 @@ class UbeTypedMap<K,V>(var (List of (UbeMapEntry of K,V)) entries = (List of (Ub
     }
     put(K key, V value) {
         each entry in this.entries() { if entry.key() == key { entry.value(value) return } }
-        this.entries().add((UbeMapEntry of K,V)(key,value))
+        this.entries().add(new (UbeMapEntry of K,V)(key,value))
     }
     bool remove(K key) {
         (List of (UbeMapEntry of K,V)) remaining
@@ -351,7 +354,7 @@ impl Expander {
                             .collect::<Vec<String>>()
                             .join(",");
                         source += &format!(
-                            "static {name} from{i}({} value) {{ return {name}({i},{args}) }}\n",
+                            "static {name} from{i}({} value) {{ return new {name}({i},{args}) }}\n",
                             spelling(t)
                         );
                         let unwrap = if matches!(t, TypeSpec::Nullable(_)) {
@@ -651,19 +654,20 @@ impl Expander {
             }
             m.return_type = m.return_type.map(|t| substitute(&t, &binding));
             Some(m)
-        } else if let Some(p) = c.primary_params.iter().find(|p| p.name == name) {
-            Some(MethodDecl {
-                type_params: vec![],
-                name: name.into(),
-                params: vec![],
-                return_type: Some(substitute(&p.type_spec, &binding)),
-                body: vec![],
-                is_async: false,
-                is_static: false,
-                span: p.span,
-            })
         } else {
-            None
+            c.primary_params
+                .iter()
+                .find(|p| p.name == name)
+                .map(|p| MethodDecl {
+                    type_params: vec![],
+                    name: name.into(),
+                    params: vec![],
+                    return_type: Some(substitute(&p.type_spec, &binding)),
+                    body: vec![],
+                    is_async: false,
+                    is_static: false,
+                    span: p.span,
+                })
         }
     }
     fn infer(
@@ -783,10 +787,8 @@ impl Expander {
                 StmtKind::Expr(e) | StmtKind::Throw(e) => {
                     self.expression(e, env, bindings, owner, None);
                 }
-                StmtKind::Return(e) => {
-                    if let Some(e) = e {
-                        self.expression(e, env, bindings, owner, result);
-                    }
+                StmtKind::Return(Some(e)) => {
+                    self.expression(e, env, bindings, owner, result);
                 }
                 StmtKind::Yield(e) => {
                     self.expression(e, env, bindings, owner, result);
@@ -954,14 +956,11 @@ impl Expander {
                 if self.templates.contains_key(n)
                     || ["List", "Map", "Channel"].contains(&n.as_str())
                 {
-                    let name = n.clone();
-                    let raw = explicit.map(|ts| applied(&name, ts));
-                    e.kind = ExprKind::ClassInstantiation {
-                        class_name: name,
-                        generic_type: raw,
-                        args: args.clone(),
-                    };
-                    return self.expression(e, env, bindings, owner, expected);
+                    self.error(
+                        format!("Constructor calls require 'new'; use new {n}(...)"),
+                        span,
+                    );
+                    return None;
                 }
             }
             if let ExprKind::MemberAccess { object, member, .. } = &mut target.kind {
@@ -1007,7 +1006,7 @@ impl Expander {
                                 span,
                             );
                             if let TypeSpec::Class(n) = ty {
-                                *object = Box::new(id(&n));
+                                **object = id(&n);
                             }
                         } else {
                             self.error(format!("Cannot infer type arguments for '{base}'; supply them explicitly"),span);
@@ -1021,7 +1020,7 @@ impl Expander {
                 {
                     let callback = self.expression(&mut args[0], env, bindings, owner, None);
                     if let Some(TypeSpec::Function { return_type, .. }) = callback {
-                        *callee = Box::new(target);
+                        **callee = target;
                         return self.coerce(
                             e,
                             Some(applied("Async", vec![*return_type])),
@@ -1054,7 +1053,7 @@ impl Expander {
                             ("Channel", "receive") => Some(applied("Async", ts.clone())),
                             _ => None,
                         };
-                        *callee = Box::new(target);
+                        **callee = target;
                         return self.coerce(e, ty, expected);
                     }
                 }
@@ -1070,7 +1069,7 @@ impl Expander {
                     } else {
                         types.first().cloned().unwrap_or(Some(TypeSpec::Int))
                     };
-                    *callee = Box::new(target);
+                    **callee = target;
                     return self.coerce(e, element.map(|t| applied("Stream", vec![t])), expected);
                 }
                 let class = match &receiver {
@@ -1152,7 +1151,7 @@ impl Expander {
                         let p = m.params.get(i).map(|p| self.resolve(&p.type_spec, span));
                         self.expression(a, env, bindings, owner, p.as_ref());
                     }
-                    *callee = Box::new(target);
+                    **callee = target;
                     let mut t = m.return_type.map(|t| self.resolve(&t, span));
                     if m.is_async {
                         t = Some(applied("Async", vec![t.unwrap_or(TypeSpec::Int)]));
@@ -1204,7 +1203,7 @@ impl Expander {
                             }
                             _ => None,
                         };
-                        *callee = Box::new(target);
+                        **callee = target;
                         return self.coerce(e, t, expected);
                     }
                 }
@@ -1217,14 +1216,14 @@ impl Expander {
                     for (i, a) in args.iter_mut().enumerate() {
                         self.expression(a, env, bindings, owner, params.get(i));
                     }
-                    *callee = Box::new(target);
+                    **callee = target;
                     return self.coerce(e, Some(*return_type), expected);
                 }
             }
             for a in args {
                 self.expression(a, env, bindings, owner, None);
             }
-            *callee = Box::new(target);
+            **callee = target;
             return None;
         }
         let actual = match &mut e.kind {
@@ -1728,7 +1727,7 @@ impl Expander {
                     if source != name {
                         if let Some(from) = self.unions.get(source).cloned() {
                             if from.iter().all(|t| members.contains(t)) {
-                                let method_name = key("widen", &[actual.clone()]);
+                                let method_name = key("widen", std::slice::from_ref(actual));
                                 if self.instantiated.insert(format!("{name}.{method_name}")) {
                                     let mut source_code=format!("class Generated {{ static {name} {method_name}({source} value) {{\n");
                                     for (i, t) in from.iter().enumerate() {

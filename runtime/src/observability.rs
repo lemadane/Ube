@@ -318,10 +318,18 @@ mod tests {
         assert!(update("test_latency_seconds_sum", Kind::Summary, 1.0).is_err());
         assert!(update("overflow", Kind::Counter, f64::MAX).is_ok());
         assert!(update("overflow", Kind::Counter, f64::MAX).is_err());
-        let writers: Vec<_> = (0..8).map(|_| std::thread::spawn(|| {
-            for _ in 0..1000 { update("concurrent_total", Kind::Counter, 1.0).unwrap(); }
-        })).collect();
-        for writer in writers { writer.join().unwrap(); }
+        let writers: Vec<_> = (0..8)
+            .map(|_| {
+                std::thread::spawn(|| {
+                    for _ in 0..1000 {
+                        update("concurrent_total", Kind::Counter, 1.0).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
         let output = prometheus();
         assert!(output.contains("concurrent_total 8000\n"));
         assert!(output.contains("test_counter_total 5\n"));

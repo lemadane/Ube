@@ -146,7 +146,7 @@ fn type_errors_and_unsafe_contexts_fail_cli_check() {
             "Unsupported HTML tag",
         ),
         ("final x = html`<div></p>`", "Mismatched"),
-        ("final x = Html()", "Create Html"),
+        ("final x = new Html()", "Create Html"),
         (
             "final x = Response.html('<b>unsafe</b>')",
             "expects one Html",

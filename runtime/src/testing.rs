@@ -1,8 +1,11 @@
 //! Assertions use the ordinary, recoverable Ube exception ABI.
 use std::ffi::{c_char, CStr};
 
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
 #[no_mangle]
-pub extern "C" fn ube_testicle_check(condition: bool, message: *const c_char) {
+pub unsafe extern "C" fn ube_testicle_check(condition: bool, message: *const c_char) {
     if condition {
         return;
     }

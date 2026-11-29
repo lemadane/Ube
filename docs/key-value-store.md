@@ -63,7 +63,7 @@ Create `data/` first. The [runnable example](../examples/key-value-store/README.
 
 ## API
 
-`KeyValueStore` is built in and needs no import. It cannot be directly constructed with `KeyValueStore()`.
+`KeyValueStore` is built in and needs no import. It cannot be directly constructed with `new KeyValueStore()`.
 
 | Method | Result | Behavior |
 | --- | --- | --- |

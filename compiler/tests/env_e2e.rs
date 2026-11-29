@@ -367,7 +367,7 @@ fn env_api_is_typed_and_works_in_native_tests_and_async_tasks() {
     let fixture = Fixture::new();
     populate(&fixture);
     for source in [
-        "class App { start() { Env() } }",
+        "class App { start() { new Env() } }",
         "class App { start() { Env.get(1) } }",
         "class App { start() { Env.require(null) } }",
         "class App { start() { Env.unknown('X') } }",

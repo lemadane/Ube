@@ -2,6 +2,8 @@
 use super::*;
 use std::{collections::HashMap, pin::Pin, task::Poll};
 
+type PendingTask = Pin<Box<dyn Future<Output = Result<AbiValue, TaskError>> + Send>>;
+
 struct Frame {
     values: Vec<AbiValue>,
     roots: HashMap<usize, u64>,
@@ -166,9 +168,7 @@ pub extern "C" fn ube_task_spawn_poll(
     let mut trace_context = crate::exceptions::submission_context();
     let task = spawn_task_impl(
         move |token| async move {
-            let mut waiting: Option<
-                Pin<Box<dyn Future<Output = Result<AbiValue, TaskError>> + Send>>,
-            > = None;
+            let mut waiting: Option<PendingTask> = None;
             std::future::poll_fn(move |cx| {
                 frame.budget = 256;
                 loop {
@@ -182,38 +182,42 @@ pub extern "C" fn ube_task_spawn_poll(
                         }
                     }
                     let (complete, pending) =
-                        crate::exceptions::with_trace_context(&mut trace_context, || crate::logging::with_context(log_context.clone(), || {
-                            let old_children = CURRENT_CHILDREN
-                                .with(|current| current.replace(Some(token.children.clone())));
-                            let old_cancel = CURRENT_CANCELLATION
-                                .with(|current| current.replace(Some(token.flag())));
-                            let old_last =
-                                LAST_TASK_ERROR.with(|current| current.borrow_mut().take());
-                            let old_pending = crate::exceptions::take_pending();
-                            crate::exceptions::set_pending(frame.pending);
-                            let old_reported = crate::exceptions::cancellation_reported();
-                            if frame.cancellation_reported {
-                                crate::exceptions::mark_cancellation_reported();
-                            } else {
-                                crate::exceptions::reset_cancellation();
-                            }
-                            let complete = callback((&mut *frame as *mut Frame).cast());
-                            frame.cancellation_reported =
-                                crate::exceptions::cancellation_reported();
-                            log_context = crate::logging::snapshot();
-                            let pending = crate::exceptions::take_pending();
-                            frame.pending = pending;
-                            crate::exceptions::set_pending(old_pending);
-                            if old_reported {
-                                crate::exceptions::mark_cancellation_reported();
-                            } else {
-                                crate::exceptions::reset_cancellation();
-                            }
-                            LAST_TASK_ERROR.with(|current| *current.borrow_mut() = old_last);
-                            CURRENT_CANCELLATION.with(|current| *current.borrow_mut() = old_cancel);
-                            CURRENT_CHILDREN.with(|current| *current.borrow_mut() = old_children);
-                            (complete, pending)
-                        }));
+                        crate::exceptions::with_trace_context(&mut trace_context, || {
+                            crate::logging::with_context(log_context.clone(), || {
+                                let old_children = CURRENT_CHILDREN
+                                    .with(|current| current.replace(Some(token.children.clone())));
+                                let old_cancel = CURRENT_CANCELLATION
+                                    .with(|current| current.replace(Some(token.flag())));
+                                let old_last =
+                                    LAST_TASK_ERROR.with(|current| current.borrow_mut().take());
+                                let old_pending = crate::exceptions::take_pending();
+                                crate::exceptions::set_pending(frame.pending);
+                                let old_reported = crate::exceptions::cancellation_reported();
+                                if frame.cancellation_reported {
+                                    crate::exceptions::mark_cancellation_reported();
+                                } else {
+                                    crate::exceptions::reset_cancellation();
+                                }
+                                let complete = callback((&mut *frame as *mut Frame).cast());
+                                frame.cancellation_reported =
+                                    crate::exceptions::cancellation_reported();
+                                log_context = crate::logging::snapshot();
+                                let pending = crate::exceptions::take_pending();
+                                frame.pending = pending;
+                                crate::exceptions::set_pending(old_pending);
+                                if old_reported {
+                                    crate::exceptions::mark_cancellation_reported();
+                                } else {
+                                    crate::exceptions::reset_cancellation();
+                                }
+                                LAST_TASK_ERROR.with(|current| *current.borrow_mut() = old_last);
+                                CURRENT_CANCELLATION
+                                    .with(|current| *current.borrow_mut() = old_cancel);
+                                CURRENT_CHILDREN
+                                    .with(|current| *current.borrow_mut() = old_children);
+                                (complete, pending)
+                            })
+                        });
                     if complete && pending != 0 {
                         return Poll::Ready(Err(TaskError::Exception(pending)));
                     }

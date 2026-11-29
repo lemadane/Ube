@@ -13,8 +13,11 @@ fn handle() -> *mut c_void {
 fn fail(message: &str) {
     crate::exceptions::set_pending(crate::exceptions::generic(message.into()));
 }
+/// # Safety
+/// For positive `argc`, `argv` must point to at least `argc` readable pointers.
+/// Each non-null entry must point to a readable NUL-terminated string.
 #[no_mangle]
-pub extern "C" fn ube_args_init(argc: i32, argv: *const *const c_char) {
+pub unsafe extern "C" fn ube_args_init(argc: i32, argv: *const *const c_char) {
     let mut values = Vec::new();
     if argc > 1 && !argv.is_null() {
         for index in 1..argc as usize {

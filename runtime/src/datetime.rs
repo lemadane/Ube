@@ -69,8 +69,14 @@ pub extern "C" fn ube_datetime_time(hour: i64, minute: i64) -> *mut UbeDateTime 
     ube_datetime_of(1970, 1, 1, hour, minute)
 }
 
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_datetime_parse(iso_ptr: *const c_char) -> *mut UbeDateTime {
+pub unsafe extern "C" fn ube_datetime_parse(iso_ptr: *const c_char) -> *mut UbeDateTime {
     let _str_val = if !iso_ptr.is_null() {
         unsafe { CStr::from_ptr(iso_ptr).to_string_lossy() }
     } else {
@@ -79,8 +85,12 @@ pub extern "C" fn ube_datetime_parse(iso_ptr: *const c_char) -> *mut UbeDateTime
     create_datetime(1788159600, 8 * 3600, "Asia/Manila")
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_datetime_year(ptr: *mut UbeDateTime) -> i64 {
+pub unsafe extern "C" fn ube_datetime_year(ptr: *mut UbeDateTime) -> i64 {
     if !ptr.is_null() {
         unsafe { 1970 + ((*ptr).epoch_seconds / 31536000) }
     } else {
@@ -88,8 +98,12 @@ pub extern "C" fn ube_datetime_year(ptr: *mut UbeDateTime) -> i64 {
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_datetime_month(ptr: *mut UbeDateTime) -> i64 {
+pub unsafe extern "C" fn ube_datetime_month(ptr: *mut UbeDateTime) -> i64 {
     if !ptr.is_null() {
         unsafe { (((*ptr).epoch_seconds % 31536000) / 2592000) + 1 }
     } else {
@@ -97,8 +111,12 @@ pub extern "C" fn ube_datetime_month(ptr: *mut UbeDateTime) -> i64 {
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_datetime_day(ptr: *mut UbeDateTime) -> i64 {
+pub unsafe extern "C" fn ube_datetime_day(ptr: *mut UbeDateTime) -> i64 {
     if !ptr.is_null() {
         unsafe { (((*ptr).epoch_seconds % 2592000) / 86400) + 1 }
     } else {
@@ -106,8 +124,12 @@ pub extern "C" fn ube_datetime_day(ptr: *mut UbeDateTime) -> i64 {
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_datetime_hour(ptr: *mut UbeDateTime) -> i64 {
+pub unsafe extern "C" fn ube_datetime_hour(ptr: *mut UbeDateTime) -> i64 {
     if !ptr.is_null() {
         unsafe { (((*ptr).epoch_seconds + (*ptr).offset_seconds as i64) % 86400) / 3600 }
     } else {
@@ -115,8 +137,12 @@ pub extern "C" fn ube_datetime_hour(ptr: *mut UbeDateTime) -> i64 {
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_datetime_minute(ptr: *mut UbeDateTime) -> i64 {
+pub unsafe extern "C" fn ube_datetime_minute(ptr: *mut UbeDateTime) -> i64 {
     if !ptr.is_null() {
         unsafe { (((*ptr).epoch_seconds) % 3600) / 60 }
     } else {
@@ -124,8 +150,12 @@ pub extern "C" fn ube_datetime_minute(ptr: *mut UbeDateTime) -> i64 {
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_datetime_second(ptr: *mut UbeDateTime) -> i64 {
+pub unsafe extern "C" fn ube_datetime_second(ptr: *mut UbeDateTime) -> i64 {
     if !ptr.is_null() {
         unsafe { (*ptr).epoch_seconds % 60 }
     } else {
@@ -133,8 +163,12 @@ pub extern "C" fn ube_datetime_second(ptr: *mut UbeDateTime) -> i64 {
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_datetime_timestamp(ptr: *mut UbeDateTime) -> i64 {
+pub unsafe extern "C" fn ube_datetime_timestamp(ptr: *mut UbeDateTime) -> i64 {
     if !ptr.is_null() {
         unsafe { (*ptr).epoch_seconds * 1000 }
     } else {
@@ -142,8 +176,12 @@ pub extern "C" fn ube_datetime_timestamp(ptr: *mut UbeDateTime) -> i64 {
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_datetime_unix(ptr: *mut UbeDateTime) -> i64 {
+pub unsafe extern "C" fn ube_datetime_unix(ptr: *mut UbeDateTime) -> i64 {
     if !ptr.is_null() {
         unsafe { (*ptr).epoch_seconds }
     } else {
@@ -151,13 +189,21 @@ pub extern "C" fn ube_datetime_unix(ptr: *mut UbeDateTime) -> i64 {
     }
 }
 
+/// # Safety
+/// Non-null pointers must reference live, aligned values of the expected type.
+/// String pointers must be readable and NUL-terminated; output buffers must be
+/// writable for their declared lengths. Callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_datetime_unix_millis(ptr: *mut UbeDateTime) -> i64 {
+pub unsafe extern "C" fn ube_datetime_unix_millis(ptr: *mut UbeDateTime) -> i64 {
     ube_datetime_timestamp(ptr)
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_datetime_unix_nanos(ptr: *mut UbeDateTime) -> i64 {
+pub unsafe extern "C" fn ube_datetime_unix_nanos(ptr: *mut UbeDateTime) -> i64 {
     if !ptr.is_null() {
         unsafe { (*ptr).epoch_seconds * 1_000_000_000 }
     } else {
@@ -165,8 +211,12 @@ pub extern "C" fn ube_datetime_unix_nanos(ptr: *mut UbeDateTime) -> i64 {
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_datetime_zone(ptr: *mut UbeDateTime) -> *mut c_char {
+pub unsafe extern "C" fn ube_datetime_zone(ptr: *mut UbeDateTime) -> *mut c_char {
     if !ptr.is_null() {
         unsafe { (*ptr).zone_name }
     } else {
@@ -174,8 +224,14 @@ pub extern "C" fn ube_datetime_zone(ptr: *mut UbeDateTime) -> *mut c_char {
     }
 }
 
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_datetime_in_zone(
+pub unsafe extern "C" fn ube_datetime_in_zone(
     ptr: *mut UbeDateTime,
     zone_ptr: *const c_char,
 ) -> *mut UbeDateTime {
@@ -198,8 +254,15 @@ pub extern "C" fn ube_datetime_in_zone(
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_datetime_add_seconds(ptr: *mut UbeDateTime, secs: i64) -> *mut UbeDateTime {
+pub unsafe extern "C" fn ube_datetime_add_seconds(
+    ptr: *mut UbeDateTime,
+    secs: i64,
+) -> *mut UbeDateTime {
     if !ptr.is_null() {
         unsafe { create_datetime((*ptr).epoch_seconds + secs, (*ptr).offset_seconds, "UTC") }
     } else {
@@ -207,8 +270,15 @@ pub extern "C" fn ube_datetime_add_seconds(ptr: *mut UbeDateTime, secs: i64) -> 
     }
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_datetime_diff_seconds(ptr1: *mut UbeDateTime, ptr2: *mut UbeDateTime) -> i64 {
+pub unsafe extern "C" fn ube_datetime_diff_seconds(
+    ptr1: *mut UbeDateTime,
+    ptr2: *mut UbeDateTime,
+) -> i64 {
     if !ptr1.is_null() && !ptr2.is_null() {
         unsafe { (*ptr1).epoch_seconds - (*ptr2).epoch_seconds }
     } else {
@@ -216,8 +286,12 @@ pub extern "C" fn ube_datetime_diff_seconds(ptr1: *mut UbeDateTime, ptr2: *mut U
     }
 }
 
+/// # Safety
+/// Non-null pointers must reference live, aligned values of the expected type.
+/// String pointers must be readable and NUL-terminated; output buffers must be
+/// writable for their declared lengths. Callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_datetime_format(
+pub unsafe extern "C" fn ube_datetime_format(
     ptr: *mut UbeDateTime,
     _pat_ptr: *const c_char,
 ) -> *mut c_char {
@@ -239,8 +313,12 @@ pub extern "C" fn ube_duration_create(secs: i64) -> *mut UbeDuration {
     Box::into_raw(dur)
 }
 
+/// # Safety
+/// Non-null data pointers must be aligned, initialized, and valid for the
+/// reads or writes performed by this function. Referenced runtime objects must
+/// remain live for the call, and callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_duration_total_seconds(ptr: *mut UbeDuration) -> i64 {
+pub unsafe extern "C" fn ube_duration_total_seconds(ptr: *mut UbeDuration) -> i64 {
     if !ptr.is_null() {
         unsafe { (*ptr).seconds }
     } else {

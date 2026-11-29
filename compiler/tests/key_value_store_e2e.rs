@@ -63,7 +63,7 @@ fn native_object_json_and_store_round_trip_are_real() {
     class Profile(int id,string name,long large,decimal ratio,bool active,int? absent,int? zero,Address address)
     class App {start(){
         final store=KeyValueStore.open(Console.args()[0])
-        final profile=Profile(-123,'Alice 世界 "quoted"',9007199254740993L,0.25,true,null,0,Address('東京'))
+        final profile=new Profile(-123,'Alice 世界 "quoted"',9007199254740993L,0.25,true,null,0,new Address('東京'))
         GarbageCollector.collect()
         store.set('profile',profile.toJson())
         final parsed=Json.toObject(store.get('profile') ?? '')
@@ -108,14 +108,14 @@ fn serialization_rejects_cycles_resources_and_nonfinite_values_without_losing_st
     class Pair(Node left,Node right)
     class Resource(Cache cache)
     class App {start(){
-        final node=Node(null,'leaf')
-        final shared=Pair(node,node).toJson()
+        final node=new Node(null,'leaf')
+        final shared=new Pair(node,node).toJson()
         Console.printLine(Json.toObject(shared).getObject('left').getString('label'))
         Console.printLine(Json.toObject(shared).getObject('right').getString('label'))
         node.next(node)
         try {node.toJson()}catch(JsonError err){Console.printLine('cycle rejected')}
         final cache=Cache.memory(4096)
-        try {Resource(cache).toJson()}catch(JsonError err){Console.printLine('resource field rejected')}
+        try {new Resource(cache).toJson()}catch(JsonError err){Console.printLine('resource field rejected')}
         try {cache.toJson()}catch(JsonError err){Console.printLine('resource rejected')}
         Console.printLine([1,2].toJson())
         final invalid=Math.squareRoot(-1)
@@ -126,11 +126,11 @@ fn serialization_rejects_cycles_resources_and_nonfinite_values_without_losing_st
         Console.printLine(number.toJson())
         Console.printLine(flag.toJson())
         Console.printLine('quoted "text"'.toJson())
-        var chain=Node(null,'end')
+        var chain=new Node(null,'end')
         var i=0
-        while(i<100){chain=Node(chain,'node') i=i+1}
+        while(i<100){chain=new Node(chain,'node') i=i+1}
         try {chain.toJson()}catch(JsonError err){Console.printLine('depth rejected')}
-        Console.printLine(Node(null,'after error').toJson())
+        Console.printLine(new Node(null,'after error').toJson())
         cache.close()
     }}"#,
     );
@@ -153,7 +153,7 @@ const STRESS: &str = r#"
 class Address(string city)
 class Payload(int id,string text,long wide,decimal ratio,bool active,int? absent,Address address)
 class App {
-    string payload(int id){return Payload(id,'quotes " slash \\ newline\n 世界',9007199254740993L,0.25,true,null,Address('東京')).toJson()}
+    string payload(int id){return new Payload(id,'quotes " slash \\ newline\n 世界',9007199254740993L,0.25,true,null,new Address('東京')).toJson()}
     int work(KeyValueStore store,int worker){
         if(store.add('claim',worker.toJson())){store.increment('winners',1)}
         var i=0
@@ -269,7 +269,7 @@ fn stress_three_sigkill_recoveries_preserve_every_acknowledged_object() {
 #[test]
 fn automatic_json_and_store_signatures_are_checked() {
     for statement in [
-        "KeyValueStore()",
+        "new KeyValueStore()",
         "KeyValueStore.open(1)",
         "KeyValueStore.get('key')",
         "KeyValueStore.open('a').set('key',1)",
@@ -303,7 +303,7 @@ fn native_nullable_scalars_and_injected_storage_failures_preserve_records() {
     class Scalars(byte code,bool? flag,decimal? ratio,long? counter,byte? absent)
     class App {start(){
         byte zero
-        Console.printLine(Scalars(zero,false,0.0,0L,null).toJson())
+        Console.printLine(new Scalars(zero,false,0.0,0L,null).toJson())
         final path=Console.args()[0]
         final store=KeyValueStore.open(path)
         store.set('original','{"version":1}')
@@ -356,14 +356,15 @@ fn native_nullable_scalars_and_injected_storage_failures_preserve_records() {
 
 #[test]
 fn native_lists_serialize_scalars_objects_nested_lists_and_reject_cycles() {
-    let program = Program::new(r#"
+    let program = Program::new(
+        r#"
     class Person(int id,string name)
     class Group(List people)
     class App {start(){
         Console.printLine([].toJson())
         Console.printLine([1,-2,9007199254740993L,true,false,0.25,'世界 \"quoted\"',null].toJson())
-        final people=[Person(42,'Alice')]
-        final group=Group(people)
+        final people=[new Person(42,'Alice')]
+        final group=new Group(people)
         GarbageCollector.collect()
         Console.printLine(group.toJson())
         final values=[1]
@@ -379,32 +380,66 @@ fn native_lists_serialize_scalars_objects_nested_lists_and_reject_cycles() {
         try {[Math.squareRoot(-1)].toJson()}catch(JsonError err){Console.printLine('nonfinite rejected')}
         Console.printLine([3].toJson())
         final added=[]
-        added.add(Person(7,'Bob'))
+        added.add(new Person(7,'Bob'))
         GarbageCollector.collect()
         Console.printLine(added.toJson())
         final doubled=each (x in [1,2,3]){yield x*2}
         Console.printLine(doubled.toJson())
-    }}"#);
-    let output=program.run(&[]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let stdout=String::from_utf8_lossy(&output.stdout);
-    let lines:Vec<_>=stdout.lines().collect();
-    assert_eq!(serde_json::from_str::<serde_json::Value>(lines[0]).unwrap(),serde_json::json!([]));
-    assert_eq!(serde_json::from_str::<serde_json::Value>(lines[1]).unwrap(),serde_json::json!([1,-2,9007199254740993i64,true,false,0.25,"世界 \"quoted\"",null]));
-    assert_eq!(serde_json::from_str::<serde_json::Value>(lines[2]).unwrap(),serde_json::json!({"people":[{"id":42,"name":"Alice"}]}));
+    }}"#,
+    );
+    let output = program.run(&[]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let lines: Vec<_> = stdout.lines().collect();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(lines[0]).unwrap(),
+        serde_json::json!([])
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(lines[1]).unwrap(),
+        serde_json::json!([
+            1,
+            -2,
+            9007199254740993i64,
+            true,
+            false,
+            0.25,
+            "世界 \"quoted\"",
+            null
+        ])
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(lines[2]).unwrap(),
+        serde_json::json!({"people":[{"id":42,"name":"Alice"}]})
+    );
     assert_eq!(lines[3], "[1,\"two\",[true,false]]");
-    assert_eq!(&lines[4..], &["cycle rejected","resource rejected","nonfinite rejected","[3]","[{\"id\":7,\"name\":\"Bob\"}]","[2,4,6]"]);
+    assert_eq!(
+        &lines[4..],
+        &[
+            "cycle rejected",
+            "resource rejected",
+            "nonfinite rejected",
+            "[3]",
+            "[{\"id\":7,\"name\":\"Bob\"}]",
+            "[2,4,6]"
+        ]
+    );
 }
 
 #[test]
 fn native_maps_serialize_nested_values_and_validate_keys() {
-    let program = Program::new(r#"
+    let program = Program::new(
+        r#"
     class Person(int id,string name)
     class Record(Map data)
     class App {start(){
-        final data=['person':Person(42,'世界'),'values':[1,true,null],'nested':['ok':false],'large':9007199254740993L,'ratio':0.25]
+        final data=['person':new Person(42,'世界'),'values':[1,true,null],'nested':['ok':false],'large':9007199254740993L,'ratio':0.25]
         GarbageCollector.collect()
-        Console.printLine(Record(data).toJson())
+        Console.printLine(new Record(data).toJson())
         Console.printLine([1000L:95,1001L:88].toJson())
         Console.printLine([true:'yes',false:'no'].toJson())
         Console.printLine([0.25:'fraction'].toJson())
@@ -414,7 +449,7 @@ fn native_maps_serialize_nested_values_and_validate_keys() {
         children.add(cycle)
         try {cycle.toJson()}catch(JsonError err){Console.printLine('cycle rejected')}
         try {[1:'number','1':'string'].toJson()}catch(JsonError err){Console.printLine('collision rejected')}
-        try {[Person(1,'key'):'bad'].toJson()}catch(JsonError err){Console.printLine('object key rejected')}
+        try {[new Person(1,'key'):'bad'].toJson()}catch(JsonError err){Console.printLine('object key rejected')}
         try {[null:'bad'].toJson()}catch(JsonError err){Console.printLine('null key rejected')}
         try {[Math.squareRoot(-1):'bad'].toJson()}catch(JsonError err){Console.printLine('nonfinite key rejected')}
         try {['bad':Math.squareRoot(-1)].toJson()}catch(JsonError err){Console.printLine('nonfinite value rejected')}
@@ -422,12 +457,17 @@ fn native_maps_serialize_nested_values_and_validate_keys() {
         try {['cache':cache].toJson()}catch(JsonError err){Console.printLine('resource rejected')}
         cache.close()
         Console.printLine(['after':'error'].toJson())
-    }}"#);
-    let output=program.run(&[]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let stdout=String::from_utf8_lossy(&output.stdout);
-    let lines:Vec<_>=stdout.lines().collect();
-    let expected=[
+    }}"#,
+    );
+    let output = program.run(&[]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let lines: Vec<_> = stdout.lines().collect();
+    let expected = [
         serde_json::json!({"data":{"person":{"id":42,"name":"世界"},"values":[1,true,null],"nested":{"ok":false},"large":9007199254740993i64,"ratio":0.25}}),
         serde_json::json!({"1000":95,"1001":88}),
         serde_json::json!({"true":"yes","false":"no"}),
@@ -435,7 +475,22 @@ fn native_maps_serialize_nested_values_and_validate_keys() {
         serde_json::json!([{"name":"Alice"},{"name":"Bob"}]),
     ];
     for (line, expected) in lines.iter().zip(expected) {
-        assert_eq!(serde_json::from_str::<serde_json::Value>(line).unwrap(), expected);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(line).unwrap(),
+            expected
+        );
     }
-    assert_eq!(&lines[5..], &["cycle rejected","collision rejected","object key rejected","null key rejected","nonfinite key rejected","nonfinite value rejected","resource rejected","{\"after\":\"error\"}"]);
+    assert_eq!(
+        &lines[5..],
+        &[
+            "cycle rejected",
+            "collision rejected",
+            "object key rejected",
+            "null key rejected",
+            "nonfinite key rejected",
+            "nonfinite value rejected",
+            "resource rejected",
+            "{\"after\":\"error\"}"
+        ]
+    );
 }

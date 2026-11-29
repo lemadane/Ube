@@ -49,26 +49,26 @@ fn permitted_classes_work_in_fields_arguments_returns_and_nullable_values() {
             r#"{AUTH}
         class Login(AuthorizedUser user)
         class App {{
-            AuthorizedUser login() {{ return LegitUser() }}
-            AuthorizedUser yieldedLogin() {{ yield Admin() }}
+            AuthorizedUser login() {{ return new LegitUser() }}
+            AuthorizedUser yieldedLogin() {{ yield new Admin() }}
             bool authorize(AuthorizedUser user) {{ return user.isAuthorized() }}
             bool open(OpenUser user) {{ return user.isAuthorized() }}
             start() {{
                 AuthorizedUser first = this.login()
                 var user = first
-                user = Admin()
+                user = new Admin()
                 print(user.isAuthorized())
-                print(this.authorize(LegitUser()))
-                print(Login(Admin()).user().isAuthorized())
+                print(this.authorize(new LegitUser()))
+                print(new Login(new Admin()).user().isAuthorized())
                 AuthorizedUser? missing = null
-                print((missing else LegitUser()).isAuthorized())
-                print(this.open(Stranger()))
+                print((missing else new LegitUser()).isAuthorized())
+                print(this.open(new Stranger()))
                 final callback = (AuthorizedUser value) => value.isAuthorized()
-                print(callback(Admin()))
+                print(callback(new Admin()))
                 print(this.yieldedLogin().isAuthorized())
-                final channel = (Channel of AuthorizedUser)(1)
+                final channel = new (Channel of AuthorizedUser)(1)
                 (Channel of AuthorizedUser) alias = channel
-                alias.send(Admin()).await()
+                alias.send(new Admin()).await()
                 print(channel.receive().await().isAuthorized())
                 channel.close()
             }}
@@ -91,9 +91,9 @@ fn restricted_trait_widening_requires_a_permit_subset_and_compatible_methods() {
             Wide widen(Narrow user) { return user }
             Open erase(Wide user) { return user }
             start() {
-                Narrow user = Admin()
+                Narrow user = new Admin()
                 print(this.widen(user).isAuthorized())
-                print(this.erase(User()).isAuthorized())
+                print(this.erase(new User()).isAuthorized())
             }
         }"#,
         "true\nfalse\n",
@@ -109,7 +109,7 @@ fn defaults_are_materialized_only_for_permitted_classes() {
         class Other { string greet() { return 'other' } }
         class App {
             string greet(Greeting value) { return value.greet() }
-            start() { print(this.greet(Person())) }
+            start() { print(this.greet(new Person())) }
         }"#,
         "hello\n",
     );
@@ -118,7 +118,7 @@ fn defaults_are_materialized_only_for_permitted_classes() {
         trait Greeting permit Person { string greet() { return 'hello' } }
         class Person
         class Other
-        class App { start() { Greeting value = Other() } }
+        class App { start() { Greeting value = new Other() } }
     "#,
         "Mismatched initializer type",
     );
@@ -133,9 +133,9 @@ fn restricted_exception_matching_checks_concrete_identity() {
         class OtherError(string message)
         class App {
             start() {
-                try { throw TrustedError('trusted') }
+                try { throw new TrustedError('trusted') }
                 catch (AllowedError error) { print(error.message()) }
-                try { throw OtherError('other') }
+                try { throw new OtherError('other') }
                 catch (AllowedError error) { print('wrong handler') }
                 catch (Error error) { print(error.message()) }
             }
@@ -171,14 +171,14 @@ fn unlisted_implementations_cannot_enter_restricted_traits() {
         let result = execute(&source, "check");
         assert!(!result.status.success(), "accepted: {source}");
     }
-    rejects(&format!("{AUTH} class Holder(AuthorizedUser user) class App {{ start() {{ Holder(Stranger()) }} }}"), "for argument 1");
+    rejects(&format!("{AUTH} class Holder(AuthorizedUser user) class App {{ start() {{ new Holder(new Stranger()) }} }}"), "for argument 1");
     rejects(
         r#"
         trait Narrow permit Admin { bool isAuthorized() }
         trait Wide permit Admin, User { bool isAuthorized() }
         class Admin { bool isAuthorized() { return true } }
         class User { bool isAuthorized() { return true } }
-        class App { start() { Wide user = Admin() Narrow invalid = user } }
+        class App { start() { Wide user = new Admin() Narrow invalid = user } }
     "#,
         "Mismatched initializer type",
     );
@@ -219,7 +219,7 @@ fn trait_defaults_cannot_bypass_restrictions() {
     rejects(
         r#"
         trait Authorized permit Admin { bool allowed() }
-        trait Factory { Authorized create() { return Stranger() } }
+        trait Factory { Authorized create() { return new Stranger() } }
         class Admin { bool allowed() { return true } }
         class Stranger { bool allowed() { return false } }
         class App { start() {} }

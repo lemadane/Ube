@@ -23,7 +23,7 @@ For records that must remain until explicitly changed or deleted, use [KeyValueS
 | `Cache.openBuffered(string path, long maxBytes)` | `Cache` | Dedicated persistent store, buffered synchronization |
 | `Cache.connect(string address, string token)` | `Cache` | Client of an existing shared server |
 
-`maxBytes` must be positive. Numeric parameters accept `int` values through widening to `long`. Paths, addresses, keys, values, and tokens must be non-null strings. `Cache()` is not a constructor; choose a backend explicitly. Persistent modes use a dedicated cache database, not an application's existing SQL database. Parent directories must exist.
+`maxBytes` must be positive. Numeric parameters accept `int` values through widening to `long`. Paths, addresses, keys, values, and tokens must be non-null strings. `new Cache()` is not a constructor; choose a backend explicitly. Persistent modes use a dedicated cache database, not an application's existing SQL database. Parent directories must exist.
 
 ## Embedded
 

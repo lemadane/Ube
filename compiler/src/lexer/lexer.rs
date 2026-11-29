@@ -77,13 +77,18 @@ impl<'a> Lexer<'a> {
             self.column,
             self.current_char
                 .map(|(i, _)| i)
-                .unwrap_or(self.source.len()) + self.source_offset,
+                .unwrap_or(self.source.len())
+                + self.source_offset,
         );
 
         let ch = match self.peek() {
             Some(c) => c,
             None => {
-                let end_pos = Position::new(self.line, self.column, self.source.len() + self.source_offset);
+                let end_pos = Position::new(
+                    self.line,
+                    self.column,
+                    self.source.len() + self.source_offset,
+                );
                 return Token::new(TokenKind::Eof, Span::new(start_pos, end_pos));
             }
         };
@@ -178,7 +183,10 @@ impl<'a> Lexer<'a> {
                     TokenKind::Greater
                 }
             }
-            '|' => { self.advance(); TokenKind::Pipe },
+            '|' => {
+                self.advance();
+                TokenKind::Pipe
+            }
             ':' => {
                 self.advance();
                 TokenKind::Colon
@@ -243,7 +251,8 @@ impl<'a> Lexer<'a> {
             self.column,
             self.current_char
                 .map(|(i, _)| i)
-                .unwrap_or(self.source.len()) + self.source_offset,
+                .unwrap_or(self.source.len())
+                + self.source_offset,
         );
         Token::new(kind, Span::new(start_pos, end_pos))
     }
@@ -292,7 +301,10 @@ impl<'a> Lexer<'a> {
                     self.advance();
                 }
                 '\n' | '\r' => {
-                    return TokenKind::Error("Unescaped line break in single-quoted string; use a backtick text block".into())
+                    return TokenKind::Error(
+                        "Unescaped line break in single-quoted string; use a backtick text block"
+                            .into(),
+                    )
                 }
                 _ => {
                     content.push(ch);
@@ -306,7 +318,10 @@ impl<'a> Lexer<'a> {
 
     fn read_text_block(&mut self) -> TokenKind {
         self.advance();
-        let start = self.current_char.map(|(i, _)| i).unwrap_or(self.source.len());
+        let start = self
+            .current_char
+            .map(|(i, _)| i)
+            .unwrap_or(self.source.len());
         while let Some(ch) = self.peek() {
             if ch == '`' {
                 let end = self.current_char.unwrap().0;
@@ -320,7 +335,10 @@ impl<'a> Lexer<'a> {
             } else if ch == '$' && self.peek_next() == Some('{') {
                 self.advance();
                 self.advance();
-                let start = self.current_char.map(|(i, _)| i).unwrap_or(self.source.len());
+                let start = self
+                    .current_char
+                    .map(|(i, _)| i)
+                    .unwrap_or(self.source.len());
                 match super::interpolation_end(&self.source[start..]) {
                     Ok(end) => {
                         let end = start + end;
@@ -347,7 +365,7 @@ impl<'a> Lexer<'a> {
                 self.advance();
             } else if ch == '.'
                 && !is_decimal
-                && self.peek_next().map_or(false, |c| c.is_ascii_digit())
+                && self.peek_next().is_some_and(|c| c.is_ascii_digit())
             {
                 is_decimal = true;
                 self.advance();

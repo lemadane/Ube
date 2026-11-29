@@ -49,11 +49,30 @@ impl IrOperand {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum IrInstruction {
-    LoadStatic { dest: Register, key: String, ty: Type },
-    StoreStatic { key: String, value: IrOperand, ty: Type },
-    Cast { dest: Register, value: IrOperand, ty: Type },
-    JsonEncode { dest: Register, value: IrOperand },
-    XmlEncode { dest: Register, value: IrOperand, options: Option<IrOperand> },
+    LoadStatic {
+        dest: Register,
+        key: String,
+        ty: Type,
+    },
+    StoreStatic {
+        key: String,
+        value: IrOperand,
+        ty: Type,
+    },
+    Cast {
+        dest: Register,
+        value: IrOperand,
+        ty: Type,
+    },
+    JsonEncode {
+        dest: Register,
+        value: IrOperand,
+    },
+    XmlEncode {
+        dest: Register,
+        value: IrOperand,
+        options: Option<IrOperand>,
+    },
     Alloca {
         dest: Register,
         ty: Type,
@@ -189,5 +208,14 @@ pub struct IrProgram {
 
 /// Stable structural ABI key shared by metadata producers and catch sites.
 pub fn method_signature(name: &str, params: &[Type], result: &Type) -> String {
-    format!("{}({})->{}", name, params.iter().map(ToString::to_string).collect::<Vec<_>>().join(","), result)
+    format!(
+        "{}({})->{}",
+        name,
+        params
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(","),
+        result
+    )
 }

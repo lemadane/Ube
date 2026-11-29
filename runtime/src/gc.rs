@@ -60,8 +60,11 @@ pub extern "C" fn ube_gc_init() {
 
 /// Allocation and its initial root are published atomically. Callers must keep
 /// a root alive while accessing the object. Offsets describe pointer fields only.
+/// # Safety
+/// `offsets` must point to `count` readable, initialized `usize` values when
+/// `count` is nonzero. Keep the returned root alive while accessing the object.
 #[no_mangle]
-pub extern "C" fn ube_gc_allocate(
+pub unsafe extern "C" fn ube_gc_allocate(
     bytes: usize,
     align: usize,
     offsets: *const usize,
@@ -428,66 +431,128 @@ fn scalar_lock() -> &'static Mutex<()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
 }
+/// # Safety
+/// For supported widths (1, 4, or 8), a non-null `payload` must be readable for
+/// `bytes` bytes. Non-null `presence` must be readable for one byte. The buffers
+/// must remain live during the call; concurrent writers must use the shared
+/// scalar API or otherwise synchronize with readers.
 #[no_mangle]
-pub extern "C" fn ube_shared_load(payload: *const u8, presence: *const u8, bytes: usize) -> crate::concurrency::AbiValue {
+pub unsafe extern "C" fn ube_shared_load(
+    payload: *const u8,
+    presence: *const u8,
+    bytes: usize,
+) -> crate::concurrency::AbiValue {
     let _guard = scalar_lock().lock().unwrap();
     let mut result = crate::concurrency::AbiValue::default();
-    if payload.is_null() || ![1, 4, 8].contains(&bytes) { return result; }
+    if payload.is_null() || ![1, 4, 8].contains(&bytes) {
+        return result;
+    }
     unsafe {
         std::ptr::copy_nonoverlapping(payload, (&mut result.payload as *mut i64).cast(), bytes);
-        result.meta = if presence.is_null() || *presence != 0 { 1 } else { 0 };
+        result.meta = if presence.is_null() || *presence != 0 {
+            1
+        } else {
+            0
+        };
     }
     result
 }
+/// # Safety
+/// For supported widths (1, 4, or 8), a non-null `payload` must be writable for
+/// `bytes` bytes. Non-null `presence` must be writable for one byte. The buffers
+/// must remain live during the call; concurrent access must use the shared
+/// scalar API or otherwise synchronize with writers.
 #[no_mangle]
-pub extern "C" fn ube_shared_store(payload: *mut u8, presence: *mut u8, bytes: usize, value: i64, meta: u64) {
+pub unsafe extern "C" fn ube_shared_store(
+    payload: *mut u8,
+    presence: *mut u8,
+    bytes: usize,
+    value: i64,
+    meta: u64,
+) {
     let _guard = scalar_lock().lock().unwrap();
-    if payload.is_null() || ![1, 4, 8].contains(&bytes) { return; }
+    if payload.is_null() || ![1, 4, 8].contains(&bytes) {
+        return;
+    }
     unsafe {
         std::ptr::copy_nonoverlapping((&value as *const i64).cast(), payload, bytes);
-        if !presence.is_null() { *presence = u8::from(meta != 0); }
+        if !presence.is_null() {
+            *presence = u8::from(meta != 0);
+        }
     }
 }
 
 /// Static slot publication and reader rooting use the same lock as collection.
 /// Individual accesses are serialized; compound read/modify/write is not atomic.
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
 #[no_mangle]
-pub extern "C" fn ube_static_store(
-    key: *const std::ffi::c_char, payload: i64, meta: u64, pointer: bool,
+pub unsafe extern "C" fn ube_static_store(
+    key: *const std::ffi::c_char,
+    payload: i64,
+    meta: u64,
+    pointer: bool,
 ) {
-    let key = unsafe { std::ffi::CStr::from_ptr(key) }.to_string_lossy().into_owned();
+    let key = unsafe { std::ffi::CStr::from_ptr(key) }
+        .to_string_lossy()
+        .into_owned();
     let mut state = heap().lock().unwrap();
     state.pending_statics.remove(&key);
     let root = if pointer && state.objects.contains_key(&(payload as usize)) {
         Some(add_root(&mut state, payload as usize))
-    } else { None };
+    } else {
+        None
+    };
     let value = crate::concurrency::AbiValue { payload, meta };
     if let Some((_, Some(previous), _)) = state.static_slots.insert(key, (value, root, pointer)) {
         state.roots.remove(&previous);
     }
 }
 
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
 #[no_mangle]
-pub extern "C" fn ube_static_load(key: *const std::ffi::c_char, frame_key: usize) -> crate::concurrency::AbiValue {
+pub unsafe extern "C" fn ube_static_load(
+    key: *const std::ffi::c_char,
+    frame_key: usize,
+) -> crate::concurrency::AbiValue {
     let key = unsafe { std::ffi::CStr::from_ptr(key) }.to_string_lossy();
     let mut state = heap().lock().unwrap();
     if state.pending_statics.contains(key.as_ref()) {
-        let message = format!("Static field '{}' was read before its initializer completed", key);
+        let message = format!(
+            "Static field '{}' was read before its initializer completed",
+            key
+        );
         drop(state);
         let error = crate::exceptions::generic(message);
         crate::exceptions::set_pending(error);
         return crate::concurrency::AbiValue::default();
     }
-    let (value, _, pointer) = state.static_slots.get(key.as_ref()).copied()
-        .unwrap_or((crate::concurrency::AbiValue { payload: 0, meta: 0 }, None, false));
-    if pointer { frame_pin(&mut state, frame_key, value.payload as *mut c_void); }
+    let (value, _, pointer) = state.static_slots.get(key.as_ref()).copied().unwrap_or((
+        crate::concurrency::AbiValue {
+            payload: 0,
+            meta: 0,
+        },
+        None,
+        false,
+    ));
+    if pointer {
+        frame_pin(&mut state, frame_key, value.payload as *mut c_void);
+    }
     value
 }
 
 /// Mark explicit initializers before evaluating any of them. This rejects
 /// forward/cyclic reads instead of exposing null as a non-nullable reference.
+/// # Safety
+/// Non-null string pointers must point to readable, NUL-terminated strings
+/// that remain valid for the duration of this call.
 #[no_mangle]
-pub extern "C" fn ube_static_pending(key: *const std::ffi::c_char) {
-    let key = unsafe { std::ffi::CStr::from_ptr(key) }.to_string_lossy().into_owned();
+pub unsafe extern "C" fn ube_static_pending(key: *const std::ffi::c_char) {
+    let key = unsafe { std::ffi::CStr::from_ptr(key) }
+        .to_string_lossy()
+        .into_owned();
     heap().lock().unwrap().pending_statics.insert(key);
 }

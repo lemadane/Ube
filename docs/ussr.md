@@ -49,7 +49,7 @@ class App {
             <!doctype html>
             <html>
                 <head><title>Todos</title></head>
-                <body><ul>${Todo().render('Learn Ube', false)}</ul></body>
+                <body><ul>${new Todo().render('Learn Ube', false)}</ul></body>
             </html>
         `))
         server.start(8080)

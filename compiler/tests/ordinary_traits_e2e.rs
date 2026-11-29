@@ -7,7 +7,9 @@ fn execute(source: &str, command: &str) -> std::process::Output {
     let entry = support::write_source(&directory.path().join("App.ube"), source);
     Command::new("timeout")
         .args(["60s", env!("CARGO_BIN_EXE_ube-compiler"), command])
-        .arg(entry).output().unwrap()
+        .arg(entry)
+        .output()
+        .unwrap()
 }
 
 #[test]
@@ -39,8 +41,8 @@ fn foreign_objects_cannot_enter_application_traits() {
 fn matching_json_methods_and_erased_foreign_permits_do_not_confer_membership() {
     for source in [
         "trait Reader { string getString(string key) } class App { start() { Reader value = Json.toObject('{}') } }",
-        "trait Message { string message() } trait Foreign permit GenericError { string message() } class App { start() { Foreign value = GenericError('foreign') Message erased = value } }",
-        "trait Message { string message() } class Holder(Message value) class App { start() { Holder(GenericError('foreign')) } }",
+        "trait Message { string message() } trait Foreign permit GenericError { string message() } class App { start() { Foreign value = new GenericError('foreign') Message erased = value } }",
+        "trait Message { string message() } class Holder(Message value) class App { start() { new Holder(new GenericError('foreign')) } }",
     ] {
         let output = execute(source, "check");
         assert!(!output.status.success(), "accepted foreign value: {source}");
@@ -53,40 +55,54 @@ fn matching_json_methods_and_erased_foreign_permits_do_not_confer_membership() {
 
 #[test]
 fn imported_application_classes_and_defaults_remain_structural() {
-    let output = execute(r#"
+    let output = execute(
+        r#"
         trait Message { string message() }
         trait OtherMessage { string message() }
         trait Greeting { string greet() { return 'hello' } }
         class Local(string message)
         class App {
-            Message get() { yield Local('local') }
+            Message get() { yield new Local('local') }
             OtherMessage widen(Message value) { return value }
             start() {
                 print(this.widen(this.get()).message())
-                Greeting greeting = Local('local')
+                Greeting greeting = new Local('local')
                 print(greeting.greet())
             }
         }
-    "#, "run");
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    "#,
+        "run",
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(String::from_utf8_lossy(&output.stdout), "local\nhello\n");
 }
 
 #[test]
 fn ordinary_catches_exclude_foreign_errors_but_error_still_catches_them() {
-    let output = execute(r#"
+    let output = execute(
+        r#"
         trait Message { string message() }
         class Local(string message)
         class App {
             start() {
-                try { throw Local('local') }
+                try { throw new Local('local') }
                 catch (Message value) { print(value.message()) }
-                try { throw GenericError('foreign') }
+                try { throw new GenericError('foreign') }
                 catch (Message value) { print('wrong handler') }
                 catch (Error value) { print(value.message()) }
             }
         }
-    "#, "run");
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    "#,
+        "run",
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(String::from_utf8_lossy(&output.stdout), "local\nforeign\n");
 }

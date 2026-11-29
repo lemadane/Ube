@@ -142,7 +142,7 @@ fn invalid_sources_signatures_empty_suites_and_options_fail() {
             "Testicle requires a static call",
         ),
         (
-            "class Invalid { testOne() { final a = Testicle() } }",
+            "class Invalid { testOne() { final a = new Testicle() } }",
             "Testicle does not create instances",
         ),
     ] {
@@ -161,7 +161,9 @@ fn invalid_sources_signatures_empty_suites_and_options_fail() {
 #[test]
 fn static_tests_and_hooks_use_class_receivers() {
     let output = run(
-        &[("tests/statics_test.ube", r#"
+        &[(
+            "tests/statics_test.ube",
+            r#"
         class StaticTests {
             static var int total = 0
             static beforeEach() { static.total = 41 }
@@ -169,8 +171,15 @@ fn static_tests_and_hooks_use_class_receivers() {
             static testStatic() { static.total = static.total + 1 }
             static async testAsyncStatic() { static.total = static.total + 1 }
         }
-        "#)], &[],
+        "#,
+        )],
+        &[],
     );
-    assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert!(String::from_utf8_lossy(&output.stdout).contains("Tests: 2 passed, 0 failed"));
 }

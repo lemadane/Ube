@@ -48,6 +48,12 @@ pub struct IrBuilder {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+impl Default for IrBuilder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl IrBuilder {
     pub fn new() -> Self {
         Self {
@@ -259,7 +265,8 @@ impl IrBuilder {
         self.next_closure = handler_builder.next_closure;
         self.next_async_thunk = handler_builder.next_async_thunk;
         self.next_server_handler = handler_builder.next_server_handler;
-        self.generated_classes.extend(std::mem::take(&mut handler_builder.generated_classes));
+        self.generated_classes
+            .extend(std::mem::take(&mut handler_builder.generated_classes));
         self.generated_functions
             .extend(std::mem::take(&mut handler_builder.generated_functions));
         self.generated_functions.push(IrFunction {
@@ -301,19 +308,28 @@ impl IrBuilder {
                     }
                 }
             }
-            TypeSpec::Function { params, return_type } => Type::Function {
+            TypeSpec::Function {
+                params,
+                return_type,
+            } => Type::Function {
                 params: params.iter().map(|p| self.type_spec_to_type(p)).collect(),
                 return_type: Box::new(self.type_spec_to_type(return_type)),
             },
-            TypeSpec::Generic(name, element) if name == "Stream" => Type::Stream(Box::new(self.type_spec_to_type(element))),
-            TypeSpec::Generic(name, element) if name == "List" => Type::Sequence(Box::new(self.type_spec_to_type(element))),
+            TypeSpec::Generic(name, element) if name == "Stream" => {
+                Type::Stream(Box::new(self.type_spec_to_type(element)))
+            }
+            TypeSpec::Generic(name, element) if name == "List" => {
+                Type::Sequence(Box::new(self.type_spec_to_type(element)))
+            }
             TypeSpec::Generic(name, element) if name == "Async" => {
                 Type::Async(Box::new(self.type_spec_to_type(element)))
             }
             TypeSpec::Generic(name, element) if name == "Channel" => {
                 Type::Channel(Box::new(self.type_spec_to_type(element)))
             }
-            TypeSpec::Generic(name, element) if crate::orm::generic(name, element).is_some() => crate::orm::generic(name, element).unwrap(),
+            TypeSpec::Generic(name, element) if crate::orm::generic(name, element).is_some() => {
+                crate::orm::generic(name, element).unwrap()
+            }
             TypeSpec::Generic(name, _) => Type::Class {
                 name: canonical_builtin_class_name(name).unwrap_or(name).into(),
             },
@@ -360,7 +376,7 @@ impl IrBuilder {
     }
 
     fn is_current_terminated(&self) -> bool {
-        self.current_instructions.last().map_or(false, |i| {
+        self.current_instructions.last().is_some_and(|i| {
             matches!(
                 i,
                 IrInstruction::Return { .. }
@@ -372,29 +388,54 @@ impl IrBuilder {
 
     fn runtime(&mut self, symbol: &str, args: Vec<IrOperand>, ty: Type) -> IrOperand {
         let dest = (ty != Type::Void).then(|| self.fresh_reg());
-        self.emit(IrInstruction::CallRuntime { dest, symbol: symbol.into(), args, ret_ty: ty.clone() });
+        self.emit(IrInstruction::CallRuntime {
+            dest,
+            symbol: symbol.into(),
+            args,
+            ret_ty: ty.clone(),
+        });
         dest.map_or(IrOperand::Null, |d| IrOperand::Register(d, ty))
     }
 
     fn cast(&mut self, value: IrOperand, ty: Type) -> IrOperand {
-        if value.get_type() == ty { return value; }
-        if matches!(value, IrOperand::Null | IrOperand::NullOf(_)) { return IrOperand::NullOf(ty); }
+        if value.get_type() == ty {
+            return value;
+        }
+        if matches!(value, IrOperand::Null | IrOperand::NullOf(_)) {
+            return IrOperand::NullOf(ty);
+        }
         let dest = self.fresh_reg();
-        self.emit(IrInstruction::Cast { dest, value, ty: ty.clone() });
+        self.emit(IrInstruction::Cast {
+            dest,
+            value,
+            ty: ty.clone(),
+        });
         IrOperand::Register(dest, ty)
     }
 
     fn end_block(&mut self) {
-        if let Some(block) = self.current_block_id { self.finish_block(block); }
+        if let Some(block) = self.current_block_id {
+            self.finish_block(block);
+        }
     }
 
     fn check_exception(&mut self, record: IrOperand) {
         let condition = self.fresh_reg();
-        self.emit(IrInstruction::Binary { dest: condition, op: BinaryOp::NotEqual,
-            left: record.clone(), right: IrOperand::NullOf(Type::Bytes), operand_ty: Type::Bytes, result_ty: Type::Bool });
+        self.emit(IrInstruction::Binary {
+            dest: condition,
+            op: BinaryOp::NotEqual,
+            left: record.clone(),
+            right: IrOperand::NullOf(Type::Bytes),
+            operand_ty: Type::Bytes,
+            result_ty: Type::Bool,
+        });
         let failed = self.fresh_block();
         let success = self.fresh_block();
-        self.emit(IrInstruction::Branch { cond: IrOperand::Register(condition, Type::Bool), then_block: failed, else_block: success });
+        self.emit(IrInstruction::Branch {
+            cond: IrOperand::Register(condition, Type::Bool),
+            then_block: failed,
+            else_block: success,
+        });
         self.end_block();
         self.current_block_id = Some(failed);
         self.route_exception(record);
@@ -404,69 +445,148 @@ impl IrBuilder {
 
     fn route_exception(&mut self, record: IrOperand) {
         for original in self.cleanup_pending.clone() {
-            self.runtime("ube_exception_suppress", vec![record.clone(), original], Type::Void);
+            self.runtime(
+                "ube_exception_suppress",
+                vec![record.clone(), original],
+                Type::Void,
+            );
         }
         if let Some((slot, target)) = self.exception_handlers.last().copied() {
-            self.emit(IrInstruction::Store { val: record, ptr: slot });
+            self.emit(IrInstruction::Store {
+                val: record,
+                ptr: slot,
+            });
             self.emit(IrInstruction::Jump { target });
         } else {
             self.runtime("ube_exception_set", vec![record], Type::Void);
-            self.emit(IrInstruction::Return { val: (self.current_method_return_type != Type::Void)
-                .then(|| Self::default_operand_for_type(&self.current_method_return_type)) });
+            self.emit(IrInstruction::Return {
+                val: (self.current_method_return_type != Type::Void)
+                    .then(|| Self::default_operand_for_type(&self.current_method_return_type)),
+            });
         }
     }
 
     fn object_matches(&mut self, object: IrOperand, type_name: &str) -> IrOperand {
         let raw = self.cast(object, Type::Bytes);
-        if let Some(permits) = self.restricted_traits.get(type_name)
-            .or_else(|| self.trait_members.get(type_name).filter(|_| type_name != "Error"))
+        if let Some(permits) = self
+            .restricted_traits
+            .get(type_name)
+            .or_else(|| {
+                self.trait_members
+                    .get(type_name)
+                    .filter(|_| type_name != "Error")
+            })
             .cloned()
         {
             // Application contracts only match their statically checked concrete members.
             let mut matched = IrOperand::ConstantBool(false);
             for name in permits {
-                let candidate = self.runtime("ube_object_is", vec![raw.clone(), IrOperand::ConstantString(name)], Type::Bool);
+                let candidate = self.runtime(
+                    "ube_object_is",
+                    vec![raw.clone(), IrOperand::ConstantString(name)],
+                    Type::Bool,
+                );
                 let dest = self.fresh_reg();
                 self.emit(IrInstruction::Binary {
-                    dest, op: BinaryOp::Or, left: matched, right: candidate,
-                    operand_ty: Type::Bool, result_ty: Type::Bool,
+                    dest,
+                    op: BinaryOp::Or,
+                    left: matched,
+                    right: candidate,
+                    operand_ty: Type::Bool,
+                    result_ty: Type::Bool,
                 });
                 matched = IrOperand::Register(dest, Type::Bool);
             }
             matched
         } else if self.trait_members.contains_key(type_name) {
-            let mut signatures: Vec<_> = self.trait_signatures.iter().filter(|((name,_),_)| name == type_name)
-                .map(|((_,method),(params,result))| method_signature(method, params, result)).collect();
+            let mut signatures: Vec<_> = self
+                .trait_signatures
+                .iter()
+                .filter(|((name, _), _)| name == type_name)
+                .map(|((_, method), (params, result))| method_signature(method, params, result))
+                .collect();
             signatures.sort();
-            self.runtime("ube_object_satisfies", vec![raw, IrOperand::ConstantString(signatures.join("\n"))], Type::Bool)
+            self.runtime(
+                "ube_object_satisfies",
+                vec![raw, IrOperand::ConstantString(signatures.join("\n"))],
+                Type::Bool,
+            )
         } else {
-            self.runtime("ube_object_is", vec![raw, IrOperand::ConstantString(type_name.into())], Type::Bool)
+            self.runtime(
+                "ube_object_is",
+                vec![raw, IrOperand::ConstantString(type_name.into())],
+                Type::Bool,
+            )
         }
     }
 
-    fn build_trait_call(&mut self, trait_name: &str, member: &str, object: IrOperand, args: Vec<IrOperand>) -> IrOperand {
-        let (params, result_ty) = self.trait_signatures.get(&(trait_name.into(), member.into())).cloned().unwrap_or((vec![], Type::Void));
+    fn build_trait_call(
+        &mut self,
+        trait_name: &str,
+        member: &str,
+        object: IrOperand,
+        args: Vec<IrOperand>,
+    ) -> IrOperand {
+        let (params, result_ty) = self
+            .trait_signatures
+            .get(&(trait_name.into(), member.into()))
+            .cloned()
+            .unwrap_or((vec![], Type::Void));
         let signature = method_signature(member, &params, &result_ty);
-        let args = args.into_iter().enumerate().map(|(i,a)| self.cast(a.clone(), params.get(i).cloned().unwrap_or(a.get_type()))).collect();
+        let args = args
+            .into_iter()
+            .enumerate()
+            .map(|(i, a)| self.cast(a.clone(), params.get(i).cloned().unwrap_or(a.get_type())))
+            .collect();
         let receiver = self.cast(object, Type::Bytes);
         let dest = (result_ty != Type::Void).then(|| self.fresh_reg());
-        self.emit(IrInstruction::CallTrait { dest, signature, receiver, args, ret_ty: result_ty.clone() });
+        self.emit(IrInstruction::CallTrait {
+            dest,
+            signature,
+            receiver,
+            args,
+            ret_ty: result_ty.clone(),
+        });
         dest.map_or(IrOperand::Null, |d| IrOperand::Register(d, result_ty))
     }
 
     fn format_output_value(&mut self, mut value: IrOperand) -> IrOperand {
-        if value.get_type() == (Type::Class { name: "Html".into() }) {
+        if value.get_type()
+            == (Type::Class {
+                name: "Html".into(),
+            })
+        {
             return self.runtime("ube_html_identity", vec![value], Type::String);
         }
         if let Type::Class { name } = value.get_type() {
-            if name == "Error" || self.trait_members.get("Error").is_some_and(|members| members.contains(&name)) {
+            if name == "Error"
+                || self
+                    .trait_members
+                    .get("Error")
+                    .is_some_and(|members| members.contains(&name))
+            {
                 value = self.build_trait_call("Error", "message", value, vec![]);
             }
         }
         let ty = value.get_type();
-        let inner = match &ty { Type::Nullable(inner) => inner.as_ref(), _ => &ty };
-        if !matches!(inner, Type::String | Type::Int | Type::Long | Type::Byte | Type::Bool | Type::Decimal | Type::Void) {
-            self.diagnostics.push(Diagnostic::error("String interpolation requires a scalar, string, or Error value", None));
+        let inner = match &ty {
+            Type::Nullable(inner) => inner.as_ref(),
+            _ => &ty,
+        };
+        if !matches!(
+            inner,
+            Type::String
+                | Type::Int
+                | Type::Long
+                | Type::Byte
+                | Type::Bool
+                | Type::Decimal
+                | Type::Void
+        ) {
+            self.diagnostics.push(Diagnostic::error(
+                "String interpolation requires a scalar, string, or Error value",
+                None,
+            ));
             return IrOperand::ConstantString(String::new());
         }
         self.runtime("ube_format_value", vec![value], Type::String)
@@ -475,20 +595,48 @@ impl IrBuilder {
     fn make_exception(&mut self, value: IrOperand, span: crate::diagnostics::Span) -> IrOperand {
         let value = if value.get_type() == Type::String {
             let dest = self.fresh_reg();
-            self.emit(IrInstruction::InstantiateClass { dest, class_name: "GenericError".into(), args: vec![value] });
-            IrOperand::Register(dest, Type::Class { name: "GenericError".into() })
-        } else { value };
-        let Type::Class { name } = value.get_type() else { return IrOperand::NullOf(Type::Bytes); };
+            self.emit(IrInstruction::InstantiateClass {
+                dest,
+                class_name: "GenericError".into(),
+                args: vec![value],
+            });
+            IrOperand::Register(
+                dest,
+                Type::Class {
+                    name: "GenericError".into(),
+                },
+            )
+        } else {
+            value
+        };
+        let Type::Class { name } = value.get_type() else {
+            return IrOperand::NullOf(Type::Bytes);
+        };
         let message = if self.trait_members.contains_key(&name) {
             self.build_trait_call(&name, "message", value.clone(), vec![])
         } else {
             let dest = self.fresh_reg();
-            self.emit(IrInstruction::CallMethod { dest: Some(dest), class_name: name.clone(), method_name: "message".into(), receiver: value.clone(), args: vec![], ret_ty: Type::String });
+            self.emit(IrInstruction::CallMethod {
+                dest: Some(dest),
+                class_name: name.clone(),
+                method_name: "message".into(),
+                receiver: value.clone(),
+                args: vec![],
+                ret_ty: Type::String,
+            });
             IrOperand::Register(dest, Type::String)
         };
         let raw = self.cast(value, Type::Bytes);
-        self.runtime("ube_exception_create", vec![raw, IrOperand::NullOf(Type::String), message,
-            IrOperand::ConstantString(format!("{}:{}", span.start.line, span.start.column))], Type::Bytes)
+        self.runtime(
+            "ube_exception_create",
+            vec![
+                raw,
+                IrOperand::NullOf(Type::String),
+                message,
+                IrOperand::ConstantString(format!("{}:{}", span.start.line, span.start.column)),
+            ],
+            Type::Bytes,
+        )
     }
 
     fn run_cleanup(&mut self, index: usize, pending: Option<IrOperand>) {
@@ -505,14 +653,20 @@ impl IrBuilder {
         self.loop_stack = frame.loops;
         self.loop_cleanup_depths = frame.loop_depths;
         self.in_cleanup = true;
-        if let Some(pending) = &pending { self.cleanup_pending.push(pending.clone()); }
+        if let Some(pending) = &pending {
+            self.cleanup_pending.push(pending.clone());
+        }
         self.push_var_scope();
         for stmt in &frame.body {
             self.build_stmt(stmt);
-            if self.is_current_terminated() { break; }
+            if self.is_current_terminated() {
+                break;
+            }
         }
         self.pop_var_scope();
-        if pending.is_some() { self.cleanup_pending.pop(); }
+        if pending.is_some() {
+            self.cleanup_pending.pop();
+        }
         self.in_cleanup = saved_in_cleanup;
         self.cleanups = saved_cleanups;
         self.var_pointers = saved_scopes;
@@ -524,61 +678,106 @@ impl IrBuilder {
     fn emit_cleanups(&mut self, depth: usize) {
         for index in (depth..self.cleanups.len()).rev() {
             self.run_cleanup(index, None);
-            if self.is_current_terminated() { break; }
+            if self.is_current_terminated() {
+                break;
+            }
         }
     }
 
     fn build_try(&mut self, body: &[Stmt], catches: &[CatchClause], finally: &Option<Vec<Stmt>>) {
         let slot = self.fresh_reg();
-        self.emit(IrInstruction::Alloca { dest: slot, ty: Type::Bytes });
+        self.emit(IrInstruction::Alloca {
+            dest: slot,
+            ty: Type::Bytes,
+        });
         let dispatch = self.fresh_block();
         let propagate = self.fresh_block();
         let merge = self.fresh_block();
         let cleanup_index = self.cleanups.len();
-        self.cleanups.push(Cleanup { body: finally.clone().unwrap_or_default(), scopes: self.var_pointers.clone(), handlers: self.exception_handlers.clone(), loops: self.loop_stack.clone(), loop_depths: self.loop_cleanup_depths.clone() });
+        self.cleanups.push(Cleanup {
+            body: finally.clone().unwrap_or_default(),
+            scopes: self.var_pointers.clone(),
+            handlers: self.exception_handlers.clone(),
+            loops: self.loop_stack.clone(),
+            loop_depths: self.loop_cleanup_depths.clone(),
+        });
         self.exception_handlers.push((slot, dispatch));
         self.push_var_scope();
-        for stmt in body { self.build_stmt(stmt); if self.is_current_terminated() { break; } }
+        for stmt in body {
+            self.build_stmt(stmt);
+            if self.is_current_terminated() {
+                break;
+            }
+        }
         self.pop_var_scope();
         self.exception_handlers.pop();
         if !self.is_current_terminated() {
             self.run_cleanup(cleanup_index, None);
-            if !self.is_current_terminated() { self.emit(IrInstruction::Jump { target: merge }); }
+            if !self.is_current_terminated() {
+                self.emit(IrInstruction::Jump { target: merge });
+            }
         }
         self.end_block();
         self.current_block_id = Some(dispatch);
         let record_reg = self.fresh_reg();
-        self.emit(IrInstruction::Load { dest: record_reg, ptr: slot, ty: Type::Bytes });
+        self.emit(IrInstruction::Load {
+            dest: record_reg,
+            ptr: slot,
+            ty: Type::Bytes,
+        });
         let record = IrOperand::Register(record_reg, Type::Bytes);
         let object = self.runtime("ube_exception_object", vec![record], Type::Bytes);
         for handler in catches {
             let matched = self.object_matches(object.clone(), &handler.type_name);
             let handler_block = self.fresh_block();
             let next = self.fresh_block();
-            self.emit(IrInstruction::Branch { cond: matched, then_block: handler_block, else_block: next });
+            self.emit(IrInstruction::Branch {
+                cond: matched,
+                then_block: handler_block,
+                else_block: next,
+            });
             self.end_block();
             self.current_block_id = Some(handler_block);
             self.push_var_scope();
-            let ty = Type::Class { name: handler.type_name.clone() };
+            let ty = Type::Class {
+                name: handler.type_name.clone(),
+            };
             let variable_slot = self.fresh_reg();
-            self.emit(IrInstruction::Alloca { dest: variable_slot, ty: ty.clone() });
+            self.emit(IrInstruction::Alloca {
+                dest: variable_slot,
+                ty: ty.clone(),
+            });
             let variable = self.cast(object.clone(), ty.clone());
-            self.emit(IrInstruction::Store { val: variable, ptr: variable_slot });
+            self.emit(IrInstruction::Store {
+                val: variable,
+                ptr: variable_slot,
+            });
             self.insert_var(handler.variable.clone(), variable_slot, ty);
             self.exception_handlers.push((slot, propagate));
             if let Some(condition) = &handler.condition {
                 let condition = self.build_expr(condition);
                 let accepted = self.fresh_block();
-                self.emit(IrInstruction::Branch { cond: condition, then_block: accepted, else_block: next });
+                self.emit(IrInstruction::Branch {
+                    cond: condition,
+                    then_block: accepted,
+                    else_block: next,
+                });
                 self.end_block();
                 self.current_block_id = Some(accepted);
             }
-            for stmt in &handler.body { self.build_stmt(stmt); if self.is_current_terminated() { break; } }
+            for stmt in &handler.body {
+                self.build_stmt(stmt);
+                if self.is_current_terminated() {
+                    break;
+                }
+            }
             self.exception_handlers.pop();
             self.pop_var_scope();
             if !self.is_current_terminated() {
                 self.run_cleanup(cleanup_index, None);
-                if !self.is_current_terminated() { self.emit(IrInstruction::Jump { target: merge }); }
+                if !self.is_current_terminated() {
+                    self.emit(IrInstruction::Jump { target: merge });
+                }
             }
             self.end_block();
             self.current_block_id = Some(next);
@@ -587,11 +786,17 @@ impl IrBuilder {
         self.end_block();
         self.current_block_id = Some(propagate);
         let pending_reg = self.fresh_reg();
-        self.emit(IrInstruction::Load { dest: pending_reg, ptr: slot, ty: Type::Bytes });
+        self.emit(IrInstruction::Load {
+            dest: pending_reg,
+            ptr: slot,
+            ty: Type::Bytes,
+        });
         let pending = IrOperand::Register(pending_reg, Type::Bytes);
         self.run_cleanup(cleanup_index, Some(pending.clone()));
         self.cleanups.pop();
-        if !self.is_current_terminated() { self.route_exception(pending); }
+        if !self.is_current_terminated() {
+            self.route_exception(pending);
+        }
         self.end_block();
         self.current_block_id = Some(merge);
     }
@@ -670,7 +875,9 @@ impl IrBuilder {
         }
 
         let value = deferred.build_expr(expression);
-        let result_ty = if matches!(value, IrOperand::Null) && !matches!(expression.kind, ExprKind::NullLiteral) {
+        let result_ty = if matches!(value, IrOperand::Null)
+            && !matches!(expression.kind, ExprKind::NullLiteral)
+        {
             Type::Void
         } else {
             value.get_type()
@@ -686,13 +893,16 @@ impl IrBuilder {
                 }
             }
         }
-        deferred.emit(IrInstruction::Return { val: (result_ty != Type::Void).then_some(value) });
+        deferred.emit(IrInstruction::Return {
+            val: (result_ty != Type::Void).then_some(value),
+        });
         let last_block = deferred.current_block_id.unwrap_or(entry);
         deferred.finish_block(last_block);
         self.next_async_thunk = deferred.next_async_thunk;
         self.next_closure = deferred.next_closure;
         self.next_server_handler = deferred.next_server_handler;
-        self.generated_classes.extend(std::mem::take(&mut deferred.generated_classes));
+        self.generated_classes
+            .extend(std::mem::take(&mut deferred.generated_classes));
         let known_diagnostics = self.diagnostics.len();
         self.diagnostics
             .extend(deferred.diagnostics.drain(known_diagnostics..));
@@ -789,9 +999,22 @@ impl IrBuilder {
                         .as_ref()
                         .and_then(|s| probe.yield_type_in_stmts(s))
                 }),
-                StmtKind::Try { body, catches, finally_body } => probe.yield_type_in_stmts(body)
-                    .or_else(|| catches.iter().find_map(|c| probe.yield_type_in_stmts(&c.body)))
-                    .or_else(|| finally_body.as_ref().and_then(|b| probe.yield_type_in_stmts(b))),
+                StmtKind::Try {
+                    body,
+                    catches,
+                    finally_body,
+                } => probe
+                    .yield_type_in_stmts(body)
+                    .or_else(|| {
+                        catches
+                            .iter()
+                            .find_map(|c| probe.yield_type_in_stmts(&c.body))
+                    })
+                    .or_else(|| {
+                        finally_body
+                            .as_ref()
+                            .and_then(|b| probe.yield_type_in_stmts(b))
+                    }),
                 _ => None,
             };
             if let Some(ty) = result {
@@ -817,7 +1040,9 @@ impl IrBuilder {
             | Type::OutputStream
             | Type::FileStream
             | Type::Async(_)
-            | Type::Channel(_) | Type::Stream(_) | Type::Sequence(_) => IrOperand::NullOf(ty.clone()),
+            | Type::Channel(_)
+            | Type::Stream(_)
+            | Type::Sequence(_) => IrOperand::NullOf(ty.clone()),
             Type::Nullable(_) => IrOperand::NullOf(ty.clone()),
             _ => IrOperand::Null,
         }
@@ -843,26 +1068,82 @@ impl IrBuilder {
         // and conditional metadata for every concrete application.
         let mut checker = crate::semantics::TypeChecker::new();
         checker.check_specialized_program(&normalized);
-        for name in ["RestInPeaceError", "MockeryError", "AssertionError", "MoneyError", "CurrencyMismatchError", "SQLError", "SQLiteError", "GenericError", "OutOfBoundsError", "FileError", "FileNotFoundError", "PermissionError", "AlreadyExistsError", "InvalidPathError", "DiskFullError", "LocationPermissionError", "LocationUnavailableError", "JsonError", "JsonParseError", "MissingFieldError", "InvalidTypeError", "XmlError", "XmlParseError"] {
-            if !normalized.items.iter().any(|i| matches!(i, Item::Class(c) if c.name == name)) {
-                normalized.items.push(Item::Class(ClassDecl { is_union: false, type_params: vec![], static_fields: vec![], name: name.into(), primary_params: vec![ConstructorParam {
-                    name: "message".into(), type_spec: TypeSpec::String, is_var: false,
-                    default_value: Some(Expr { kind: ExprKind::StringLiteral(String::new()), span: Default::default() }), span: Default::default()
-                }], cases: vec![], methods: vec![], span: Default::default() }));
+        for name in [
+            "RestInPeaceError",
+            "MockeryError",
+            "AssertionError",
+            "MoneyError",
+            "CurrencyMismatchError",
+            "SQLError",
+            "SQLiteError",
+            "GenericError",
+            "OutOfBoundsError",
+            "FileError",
+            "FileNotFoundError",
+            "PermissionError",
+            "AlreadyExistsError",
+            "InvalidPathError",
+            "DiskFullError",
+            "LocationPermissionError",
+            "LocationUnavailableError",
+            "JsonError",
+            "JsonParseError",
+            "MissingFieldError",
+            "InvalidTypeError",
+            "XmlError",
+            "XmlParseError",
+        ] {
+            if !normalized
+                .items
+                .iter()
+                .any(|i| matches!(i, Item::Class(c) if c.name == name))
+            {
+                normalized.items.push(Item::Class(ClassDecl {
+                    is_union: false,
+                    type_params: vec![],
+                    static_fields: vec![],
+                    name: name.into(),
+                    primary_params: vec![ConstructorParam {
+                        name: "message".into(),
+                        type_spec: TypeSpec::String,
+                        is_var: false,
+                        default_value: Some(Expr {
+                            kind: ExprKind::StringLiteral(String::new()),
+                            span: Default::default(),
+                        }),
+                        span: Default::default(),
+                    }],
+                    cases: vec![],
+                    methods: vec![],
+                    span: Default::default(),
+                }));
             }
         }
         // Materialize defaults only on classes that satisfy the complete trait.
         // Specialized calls then refer to real concrete implementations.
-        let declared_traits = normalized.items.iter().filter_map(|item| {
-            if let Item::Trait(decl) = item { Some(decl.clone()) } else { None }
-        }).collect::<Vec<_>>();
+        let declared_traits = normalized
+            .items
+            .iter()
+            .filter_map(|item| {
+                if let Item::Trait(decl) = item {
+                    Some(decl.clone())
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>();
         for item in &mut normalized.items {
             if let Item::Class(class) = item {
                 for contract in &declared_traits {
                     if checker.satisfies_trait(&class.name, &contract.name) {
                         for method in &contract.methods {
-                            if !method.body.is_empty() && !class.methods.iter().any(|own| own.name == method.name)
-                                && !class.primary_params.iter().any(|field| field.name == method.name) {
+                            if !method.body.is_empty()
+                                && !class.methods.iter().any(|own| own.name == method.name)
+                                && !class
+                                    .primary_params
+                                    .iter()
+                                    .any(|field| field.name == method.name)
+                            {
                                 class.methods.push(method.clone());
                             }
                         }
@@ -872,24 +1153,58 @@ impl IrBuilder {
         }
         let program = &normalized;
         self.trait_members.clear();
-        self.restricted_traits = declared_traits.iter().filter_map(|contract| {
-            contract.permits.as_ref().map(|names| (contract.name.clone(), names.clone()))
-        }).collect();
+        self.restricted_traits = declared_traits
+            .iter()
+            .filter_map(|contract| {
+                contract
+                    .permits
+                    .as_ref()
+                    .map(|names| (contract.name.clone(), names.clone()))
+            })
+            .collect();
         self.trait_signatures.clear();
         let mut traits = vec!["Error".to_string()];
-        traits.extend(program.items.iter().filter_map(|i| if let Item::Trait(t) = i { Some(t.name.clone()) } else { None }));
+        traits.extend(program.items.iter().filter_map(|i| {
+            if let Item::Trait(t) = i {
+                Some(t.name.clone())
+            } else {
+                None
+            }
+        }));
         for name in traits {
-            let mut members: Vec<String> = program.items.iter().filter_map(|i| if let Item::Class(c) = i {
-                checker.satisfies_trait(&c.name, &name).then(|| c.name.clone())
-            } else { None }).collect();
+            let mut members: Vec<String> = program
+                .items
+                .iter()
+                .filter_map(|i| {
+                    if let Item::Class(c) = i {
+                        checker
+                            .satisfies_trait(&c.name, &name)
+                            .then(|| c.name.clone())
+                    } else {
+                        None
+                    }
+                })
+                .collect();
             members.sort();
             self.trait_members.insert(name, members);
         }
-        self.trait_signatures.insert(("Error".into(), "message".into()), (vec![], Type::String));
+        self.trait_signatures
+            .insert(("Error".into(), "message".into()), (vec![], Type::String));
         for item in &program.items {
             if let Item::Trait(t) = item {
                 for m in &t.methods {
-                    self.trait_signatures.insert((t.name.clone(), m.name.clone()), (m.params.iter().map(|p| self.type_spec_to_type(&p.type_spec)).collect(), m.return_type.as_ref().map_or(Type::Void, |t| self.type_spec_to_type(t))));
+                    self.trait_signatures.insert(
+                        (t.name.clone(), m.name.clone()),
+                        (
+                            m.params
+                                .iter()
+                                .map(|p| self.type_spec_to_type(&p.type_spec))
+                                .collect(),
+                            m.return_type
+                                .as_ref()
+                                .map_or(Type::Void, |t| self.type_spec_to_type(t)),
+                        ),
+                    );
                 }
             }
         }
@@ -965,9 +1280,15 @@ impl IrBuilder {
                             .any(|p| matches!(&p.type_spec, TypeSpec::Class(name) if self.trait_members.contains_key(name)));
                         if has_trait_param {
                             for target_cls in &concrete_classes {
-                                if method.params.iter().filter_map(|p| match &p.type_spec {
-                                    TypeSpec::Class(name) => self.trait_members.get(name), _ => None
-                                }).all(|members| members.contains(&target_cls.name)) {
+                                if method
+                                    .params
+                                    .iter()
+                                    .filter_map(|p| match &p.type_spec {
+                                        TypeSpec::Class(name) => self.trait_members.get(name),
+                                        _ => None,
+                                    })
+                                    .all(|members| members.contains(&target_cls.name))
+                                {
                                     let spec_name = format!("{}_{}", method.name, target_cls.name);
                                     self.method_return_types
                                         .insert((cls.name.clone(), spec_name), ret_ty.clone());
@@ -1004,7 +1325,9 @@ impl IrBuilder {
                     ir_functions.extend(fns);
                 }
                 Item::Trait(tr) => {
-                    let dummy_cls = ClassDecl { is_union: false, type_params: vec![],
+                    let dummy_cls = ClassDecl {
+                        is_union: false,
+                        type_params: vec![],
                         static_fields: vec![],
                         name: tr.name.clone(),
                         primary_params: Vec::new(),
@@ -1023,11 +1346,15 @@ impl IrBuilder {
 
         ir_functions.append(&mut self.generated_functions);
         ir_classes.append(&mut self.generated_classes);
-        if let Some(entry) = ir_functions.iter()
+        if let Some(entry) = ir_functions
+            .iter()
             .filter(|function| function.name.eq_ignore_ascii_case("start"))
             .min_by_key(|function| function.class_name != "App")
-            .filter(|function| !function.is_static) {
-            let ty = Type::Class { name: entry.class_name.clone() };
+            .filter(|function| !function.is_static)
+        {
+            let ty = Type::Class {
+                name: entry.class_name.clone(),
+            };
             let mut startup = Self::new();
             startup.class_decls = self.class_decls.clone();
             startup.current_method_return_type = ty.clone();
@@ -1040,12 +1367,21 @@ impl IrBuilder {
             self.diagnostics.extend(startup.diagnostics);
             ir_functions.push(IrFunction {
                 // The dot prevents collisions with source-level class names.
-                class_name: "__ube.internal".into(), name: "zero".into(),
-                receiver: (receiver, Type::Bytes), params: Vec::new(),
-                return_type: ty, is_async: false, is_static: false, blocks: startup.blocks,
+                class_name: "__ube.internal".into(),
+                name: "zero".into(),
+                receiver: (receiver, Type::Bytes),
+                params: Vec::new(),
+                return_type: ty,
+                is_async: false,
+                is_static: false,
+                blocks: startup.blocks,
             });
         }
-        if program.items.iter().any(|i| matches!(i, Item::Class(c) if !c.static_fields.is_empty())) {
+        if program
+            .items
+            .iter()
+            .any(|i| matches!(i, Item::Class(c) if !c.static_fields.is_empty()))
+        {
             let mut init = self.clone();
             init.next_reg = 0;
             init.next_block = 0;
@@ -1069,10 +1405,23 @@ impl IrBuilder {
                         let ty = init.type_spec_to_type(&field.type_spec);
                         let value = if field.initializer.is_none() {
                             init.build_zero_value(&ty, &mut Vec::new())
-                        } else { Self::default_operand_for_type(&ty) };
-                        init.emit(IrInstruction::StoreStatic { key: format!("{}.{}", cls.name, field.name), value, ty });
+                        } else {
+                            Self::default_operand_for_type(&ty)
+                        };
+                        init.emit(IrInstruction::StoreStatic {
+                            key: format!("{}.{}", cls.name, field.name),
+                            value,
+                            ty,
+                        });
                         if field.initializer.is_some() {
-                            init.runtime("ube_static_pending", vec![IrOperand::ConstantString(format!("{}.{}", cls.name, field.name))], Type::Void);
+                            init.runtime(
+                                "ube_static_pending",
+                                vec![IrOperand::ConstantString(format!(
+                                    "{}.{}",
+                                    cls.name, field.name
+                                ))],
+                                Type::Void,
+                            );
                         }
                     }
                 }
@@ -1085,17 +1434,43 @@ impl IrBuilder {
                             let ty = init.type_spec_to_type(&field.type_spec);
                             let value = init.build_expr(expression);
                             let value = init.cast(value, ty.clone());
-                            init.emit(IrInstruction::StoreStatic { key: format!("{}.{}", cls.name, field.name), value, ty });
+                            init.emit(IrInstruction::StoreStatic {
+                                key: format!("{}.{}", cls.name, field.name),
+                                value,
+                                ty,
+                            });
                         }
                     }
                 }
             }
             init.emit(IrInstruction::Return { val: None });
             init.end_block();
-            self.diagnostics.extend(init.diagnostics.iter().skip(self.diagnostics.len()).cloned());
-            ir_functions.extend(init.generated_functions.into_iter().skip(self.generated_functions.len()));
-            ir_classes.extend(init.generated_classes.into_iter().skip(self.generated_classes.len()));
-            ir_functions.push(IrFunction { class_name: "__ube.internal".into(), name: "statics".into(), receiver: (receiver, Type::Bytes), params: vec![], return_type: Type::Void, is_async: false, is_static: true, blocks: init.blocks });
+            self.diagnostics.extend(
+                init.diagnostics
+                    .iter()
+                    .skip(self.diagnostics.len())
+                    .cloned(),
+            );
+            ir_functions.extend(
+                init.generated_functions
+                    .into_iter()
+                    .skip(self.generated_functions.len()),
+            );
+            ir_classes.extend(
+                init.generated_classes
+                    .into_iter()
+                    .skip(self.generated_classes.len()),
+            );
+            ir_functions.push(IrFunction {
+                class_name: "__ube.internal".into(),
+                name: "statics".into(),
+                receiver: (receiver, Type::Bytes),
+                params: vec![],
+                return_type: Type::Void,
+                is_async: false,
+                is_static: true,
+                blocks: init.blocks,
+            });
         }
         IrProgram {
             classes: ir_classes,
@@ -1136,13 +1511,20 @@ impl IrBuilder {
             if has_trait_param {
                 // Monomorphize method for each concrete class
                 for target_cls in concrete_classes {
-                    if method.params.iter().filter_map(|p| match &p.type_spec {
-                        TypeSpec::Class(name) => self.trait_members.get(name), _ => None
-                    }).all(|members| members.contains(&target_cls.name)) {
+                    if method
+                        .params
+                        .iter()
+                        .filter_map(|p| match &p.type_spec {
+                            TypeSpec::Class(name) => self.trait_members.get(name),
+                            _ => None,
+                        })
+                        .all(|members| members.contains(&target_cls.name))
+                    {
                         let mut specialized_method = method.clone();
                         specialized_method.name = format!("{}_{}", method.name, target_cls.name);
                         for p in &mut specialized_method.params {
-                            if matches!(&p.type_spec, TypeSpec::Class(name) if self.trait_members.contains_key(name)) {
+                            if matches!(&p.type_spec, TypeSpec::Class(name) if self.trait_members.contains_key(name))
+                            {
                                 p.type_spec = TypeSpec::Class(target_cls.name.clone());
                             }
                         }
@@ -1222,7 +1604,9 @@ impl IrBuilder {
 
         let entry_block = self.fresh_block();
         let receiver_reg = self.fresh_reg();
-        let this_ty = Type::Class { name: cls.name.clone() };
+        let this_ty = Type::Class {
+            name: cls.name.clone(),
+        };
 
         let mut param_info = Vec::new();
         let mut ir_params = Vec::new();
@@ -1292,7 +1676,9 @@ impl IrBuilder {
         let this_ty = if method.is_static {
             Type::Bytes
         } else {
-            Type::Class { name: cls.name.clone() }
+            Type::Class {
+                name: cls.name.clone(),
+            }
         };
 
         let mut param_info = Vec::new();
@@ -1382,21 +1768,35 @@ impl IrBuilder {
                     return IrOperand::NullOf(ty.clone());
                 }
                 let Some(class) = self.class_decls.get(name).cloned() else {
-                    self.diagnostics.push(Diagnostic::error(format!("type '{}' requires an explicit initializer", ty), None));
+                    self.diagnostics.push(Diagnostic::error(
+                        format!("type '{}' requires an explicit initializer", ty),
+                        None,
+                    ));
                     return IrOperand::NullOf(ty.clone());
                 };
                 visiting.push(name.clone());
-                let args = class.primary_params.iter().map(|param| {
-                    let field_ty = self.type_spec_to_type(&param.type_spec);
-                    self.build_zero_value(&field_ty, visiting)
-                }).collect();
+                let args = class
+                    .primary_params
+                    .iter()
+                    .map(|param| {
+                        let field_ty = self.type_spec_to_type(&param.type_spec);
+                        self.build_zero_value(&field_ty, visiting)
+                    })
+                    .collect();
                 visiting.pop();
                 let dest = self.fresh_reg();
-                self.emit(IrInstruction::InstantiateClass { dest, class_name: name.clone(), args });
+                self.emit(IrInstruction::InstantiateClass {
+                    dest,
+                    class_name: name.clone(),
+                    args,
+                });
                 IrOperand::Register(dest, ty.clone())
             }
             _ => {
-                self.diagnostics.push(Diagnostic::error(format!("type '{}' requires an explicit initializer", ty), None));
+                self.diagnostics.push(Diagnostic::error(
+                    format!("type '{}' requires an explicit initializer", ty),
+                    None,
+                ));
                 IrOperand::NullOf(ty.clone())
             }
         }
@@ -1427,7 +1827,8 @@ impl IrBuilder {
                         arg_ops.push(self.build_expr(def_expr));
                     } else {
                         let field_ty = self.type_spec_to_type(&param.type_spec);
-                        let default_op = self.build_zero_value(&field_ty, &mut vec![class_name.into()]);
+                        let default_op =
+                            self.build_zero_value(&field_ty, &mut vec![class_name.into()]);
                         arg_ops.push(default_op);
                     }
                 }
@@ -1468,14 +1869,20 @@ impl IrBuilder {
             Some(Type::Nullable(inner)) => Some(inner.as_ref()),
             other => other,
         };
-        if let (ExprKind::ListLiteral(values), Some(Type::Sequence(element))) = (&expr.kind, expected) {
+        if let (ExprKind::ListLiteral(values), Some(Type::Sequence(element))) =
+            (&expr.kind, expected)
+        {
             let list = self.runtime("ube_list_create", vec![], Type::Sequence(element.clone()));
             for value in values {
                 let value = self.build_expr(value);
                 // Store the declared representation (e.g. int -> decimal), not
                 // the literal's original payload interpreted as another type.
                 let value = self.cast(value, *element.clone());
-                self.runtime("ube_sequence_list_add", vec![list.clone(), value], Type::Void);
+                self.runtime(
+                    "ube_sequence_list_add",
+                    vec![list.clone(), value],
+                    Type::Void,
+                );
             }
             return list;
         }
@@ -1484,8 +1891,12 @@ impl IrBuilder {
 
     fn build_stmt(&mut self, stmt: &Stmt) {
         self.emit(IrInstruction::CallRuntime {
-            dest: None, symbol: "ube_trace_location".into(),
-            args: vec![IrOperand::ConstantString(format!("{}:{}", stmt.span.start.line, stmt.span.start.column))],
+            dest: None,
+            symbol: "ube_trace_location".into(),
+            args: vec![IrOperand::ConstantString(format!(
+                "{}:{}",
+                stmt.span.start.line, stmt.span.start.column
+            ))],
             ret_ty: Type::Void,
         });
         if !self.in_cleanup {
@@ -1603,7 +2014,9 @@ impl IrBuilder {
                     None
                 };
                 let exit_block = self.fresh_block();
-                let range = condition_or_iterable.as_ref().and_then(|expr| self.build_range_state(expr));
+                let range = condition_or_iterable
+                    .as_ref()
+                    .and_then(|expr| self.build_range_state(expr));
                 let iterable = if loop_var.is_some() && range.is_none() {
                     condition_or_iterable
                         .as_ref()
@@ -1714,8 +2127,14 @@ impl IrBuilder {
                     let value = self.range_load(state);
                     let value = self.cast(value, Type::Int);
                     let slot = self.fresh_reg();
-                    self.emit(IrInstruction::Alloca { dest: slot, ty: Type::Int });
-                    self.emit(IrInstruction::Store { val: value, ptr: slot });
+                    self.emit(IrInstruction::Alloca {
+                        dest: slot,
+                        ty: Type::Int,
+                    });
+                    self.emit(IrInstruction::Store {
+                        val: value,
+                        ptr: slot,
+                    });
                     self.insert_var(name.clone(), slot, Type::Int);
                 }
                 if let (Some(list), Some(index_ptr)) = (&iterable, iterable_index_ptr) {
@@ -1740,11 +2159,31 @@ impl IrBuilder {
                     if let Some(loop_name) = loop_var {
                         let strings = matches!(list.get_type(), Type::Class { name } if name == "ConsoleArgs");
                         let typed = matches!(list.get_type(), Type::Sequence(_));
-                        let ty = match list.get_type() { Type::Sequence(element) => *element, _ if strings => Type::String, _ => Type::Int };
-                        let value = self.runtime(if typed { "ube_sequence_get" } else if strings { "ube_args_get" } else { "ube_list_get" }, vec![list.clone(), IrOperand::Register(index_reg, Type::Int)], ty.clone());
+                        let ty = match list.get_type() {
+                            Type::Sequence(element) => *element,
+                            _ if strings => Type::String,
+                            _ => Type::Int,
+                        };
+                        let value = self.runtime(
+                            if typed {
+                                "ube_sequence_get"
+                            } else if strings {
+                                "ube_args_get"
+                            } else {
+                                "ube_list_get"
+                            },
+                            vec![list.clone(), IrOperand::Register(index_reg, Type::Int)],
+                            ty.clone(),
+                        );
                         let value_slot = self.fresh_reg();
-                        self.emit(IrInstruction::Alloca { dest: value_slot, ty: ty.clone() });
-                        self.emit(IrInstruction::Store { val: value, ptr: value_slot });
+                        self.emit(IrInstruction::Alloca {
+                            dest: value_slot,
+                            ty: ty.clone(),
+                        });
+                        self.emit(IrInstruction::Store {
+                            val: value,
+                            ptr: value_slot,
+                        });
                         self.insert_var(loop_name.clone(), value_slot, ty);
                     }
                 }
@@ -1769,7 +2208,9 @@ impl IrBuilder {
                 if let (Some(increment), Some(state)) = (increment_block, &range) {
                     self.current_block_id = Some(increment);
                     self.range_advance(state);
-                    self.emit(IrInstruction::Jump { target: header_block });
+                    self.emit(IrInstruction::Jump {
+                        target: header_block,
+                    });
                     self.finish_block(increment);
                 }
                 if let (Some(increment), Some(index_ptr)) = (increment_block, iterable_index_ptr) {
@@ -1844,21 +2285,27 @@ impl IrBuilder {
                 if let Some((_, target)) = self.loop_stack.last().copied() {
                     let depth = *self.loop_cleanup_depths.last().unwrap_or(&0);
                     self.emit_cleanups(depth);
-                    if !self.is_current_terminated() { self.emit(IrInstruction::Jump { target }); }
+                    if !self.is_current_terminated() {
+                        self.emit(IrInstruction::Jump { target });
+                    }
                 }
             }
             StmtKind::Continue => {
                 if let Some((target, _)) = self.loop_stack.last().copied() {
                     let depth = *self.loop_cleanup_depths.last().unwrap_or(&0);
                     self.emit_cleanups(depth);
-                    if !self.is_current_terminated() { self.emit(IrInstruction::Jump { target }); }
+                    if !self.is_current_terminated() {
+                        self.emit(IrInstruction::Jump { target });
+                    }
                 }
             }
             StmtKind::Return(expr) => {
                 let val = expr.as_ref().map(|e| self.build_expr(e));
                 let val = val.map(|v| self.cast(v, self.current_method_return_type.clone()));
                 self.emit_cleanups(0);
-                if !self.is_current_terminated() { self.emit(IrInstruction::Return { val }); }
+                if !self.is_current_terminated() {
+                    self.emit(IrInstruction::Return { val });
+                }
             }
             StmtKind::Yield(expr) => {
                 let val = self.build_expr(expr);
@@ -1886,7 +2333,11 @@ impl IrBuilder {
                     self.emit(IrInstruction::Return { val: Some(val) });
                 }
             }
-            StmtKind::Try { body, catches, finally_body } => self.build_try(body, catches, finally_body),
+            StmtKind::Try {
+                body,
+                catches,
+                finally_body,
+            } => self.build_try(body, catches, finally_body),
             StmtKind::Throw(expr) => {
                 let value = self.build_expr(expr);
                 let record = self.make_exception(value, expr.span);
@@ -1897,33 +2348,64 @@ impl IrBuilder {
 
     fn build_expr(&mut self, expr: &Expr) -> IrOperand {
         match &expr.kind {
-            ExprKind::Narrow { value, target } => { let value=self.build_expr(value); let ty=self.type_spec_to_type(target); self.cast(value,ty) },
-            ExprKind::IsCheck { expr: value, target_type, is_negated } => {
+            ExprKind::Narrow { value, target } => {
+                let value = self.build_expr(value);
+                let ty = self.type_spec_to_type(target);
+                self.cast(value, ty)
+            }
+            ExprKind::IsCheck {
+                expr: value,
+                target_type,
+                is_negated,
+            } => {
                 let value = self.build_expr(value);
                 let target = self.type_spec_to_type(target_type);
                 let matched = if let Type::Class { name } = target {
-                    if matches!(value.get_type(), Type::Class { .. }) || matches!(value.get_type(),Type::Nullable(inner) if matches!(*inner,Type::Class { .. })) {self.object_matches(value,&name)}
-                    else {IrOperand::ConstantBool(false)}
-                } else {IrOperand::ConstantBool(value.get_type()==target)};
+                    if matches!(value.get_type(), Type::Class { .. })
+                        || matches!(value.get_type(),Type::Nullable(inner) if matches!(*inner,Type::Class { .. }))
+                    {
+                        self.object_matches(value, &name)
+                    } else {
+                        IrOperand::ConstantBool(false)
+                    }
+                } else {
+                    IrOperand::ConstantBool(value.get_type() == target)
+                };
                 if *is_negated {
-                    let dest=self.fresh_reg();
-                    self.emit(IrInstruction::Binary {dest,op:BinaryOp::Equal,left:matched,right:IrOperand::ConstantBool(false),operand_ty:Type::Bool,result_ty:Type::Bool});
-                    IrOperand::Register(dest,Type::Bool)
-                } else {matched}
-            },
+                    let dest = self.fresh_reg();
+                    self.emit(IrInstruction::Binary {
+                        dest,
+                        op: BinaryOp::Equal,
+                        left: matched,
+                        right: IrOperand::ConstantBool(false),
+                        operand_ty: Type::Bool,
+                        result_ty: Type::Bool,
+                    });
+                    IrOperand::Register(dest, Type::Bool)
+                } else {
+                    matched
+                }
+            }
 
             ExprKind::IntLiteral(v) => IrOperand::ConstantInt(*v),
             ExprKind::LongLiteral(v) => IrOperand::ConstantLong(*v),
             ExprKind::DecimalLiteral(v) => IrOperand::ConstantDecimal(*v),
             ExprKind::TextBlock(value) => IrOperand::ConstantString(value.clone()),
             ExprKind::SqlTemplate(parts) => {
-                let ty = Type::Class { name: "SQLStatement".into() };
+                let ty = Type::Class {
+                    name: "SQLStatement".into(),
+                };
                 let mut statement = self.runtime("ube_sql_template_empty", vec![], ty.clone());
                 for (part, literal) in parts {
                     let mut value = self.build_expr(part);
-                    let suffix = if *literal { "literal" } else {
+                    let suffix = if *literal {
+                        "literal"
+                    } else {
                         match value.get_type() {
-                            Type::Byte | Type::Int => { value = self.cast(value, Type::Int); "int" },
+                            Type::Byte | Type::Int => {
+                                value = self.cast(value, Type::Int);
+                                "int"
+                            }
                             Type::Long => "long",
                             Type::Decimal => "decimal",
                             Type::Bool => "bool",
@@ -1931,7 +2413,11 @@ impl IrBuilder {
                             _ => unreachable!("checked SQL interpolation"),
                         }
                     };
-                    statement = self.runtime(&format!("ube_sql_template_{suffix}"), vec![statement, value], ty.clone());
+                    statement = self.runtime(
+                        &format!("ube_sql_template_{suffix}"),
+                        vec![statement, value],
+                        ty.clone(),
+                    );
                 }
                 statement
             }
@@ -1939,15 +2425,29 @@ impl IrBuilder {
                 let mut result = IrOperand::ConstantString(String::new());
                 for (part, context) in parts {
                     let value = self.build_expr(part);
-                    let text = if *context == 0 || value.get_type() == (Type::Class { name: "Html".into() }) {
+                    let text = if *context == 0
+                        || value.get_type()
+                            == (Type::Class {
+                                name: "Html".into(),
+                            }) {
                         value
                     } else {
                         let text = self.format_output_value(value);
-                        self.runtime("ube_html_escape", vec![text, IrOperand::ConstantInt(*context as i64)], Type::String)
+                        self.runtime(
+                            "ube_html_escape",
+                            vec![text, IrOperand::ConstantInt(*context as i64)],
+                            Type::String,
+                        )
                     };
                     result = self.runtime("ube_string_concat", vec![result, text], Type::String);
                 }
-                self.runtime("ube_html_identity", vec![result], Type::Class { name: "Html".into() })
+                self.runtime(
+                    "ube_html_identity",
+                    vec![result],
+                    Type::Class {
+                        name: "Html".into(),
+                    },
+                )
             }
             ExprKind::TemplateLiteral(parts) => {
                 let mut result = None;
@@ -2059,11 +2559,23 @@ impl IrBuilder {
                 generic_type,
                 args,
             } => {
-                if class_name=="XmlOptions" {return self.runtime("ube_xml_options_create",vec![],Type::Class{name:"XmlOptions".into()});}
+                if class_name == "XmlOptions" {
+                    return self.runtime(
+                        "ube_xml_options_create",
+                        vec![],
+                        Type::Class {
+                            name: "XmlOptions".into(),
+                        },
+                    );
+                }
 
                 if class_name == "List" && generic_type.is_some() {
                     let element = self.type_spec_to_type(generic_type.as_ref().unwrap());
-                    return self.runtime("ube_list_create", vec![], Type::Sequence(Box::new(element)));
+                    return self.runtime(
+                        "ube_list_create",
+                        vec![],
+                        Type::Sequence(Box::new(element)),
+                    );
                 }
                 if class_name == "Channel" {
                     let ty = generic_type
@@ -2109,10 +2621,22 @@ impl IrBuilder {
                     let async_class = matches!(&object.kind, ExprKind::Identifier(name)
                         if name == "Async" && self.lookup_var(name).is_none());
                     if async_class && member == "startAll" {
-                        if let [Expr { kind: ExprKind::ListLiteral(operations), .. }] = args.as_slice() {
-                            let list = self.runtime("ube_list_create", vec![], Type::Class { name: "List".into() });
+                        if let [Expr {
+                            kind: ExprKind::ListLiteral(operations),
+                            ..
+                        }] = args.as_slice()
+                        {
+                            let list = self.runtime(
+                                "ube_list_create",
+                                vec![],
+                                Type::Class {
+                                    name: "List".into(),
+                                },
+                            );
                             for operation in operations {
-                                let task = if let ExprKind::Closure { params, expression } = &operation.kind {
+                                let task = if let ExprKind::Closure { params, expression } =
+                                    &operation.kind
+                                {
                                     if params.is_empty() {
                                         self.build_deferred_expression(expression)
                                     } else {
@@ -2120,7 +2644,10 @@ impl IrBuilder {
                                     }
                                 } else {
                                     let invocation = Expr {
-                                        kind: ExprKind::Call { callee: Box::new(operation.clone()), args: Vec::new() },
+                                        kind: ExprKind::Call {
+                                            callee: Box::new(operation.clone()),
+                                            args: Vec::new(),
+                                        },
                                         span: operation.span,
                                     };
                                     self.build_deferred_expression(&invocation)
@@ -2130,7 +2657,9 @@ impl IrBuilder {
                             return self.runtime(
                                 "ube_task_all_async",
                                 vec![list],
-                                Type::Async(Box::new(Type::Class { name: "List".into() })),
+                                Type::Async(Box::new(Type::Class {
+                                    name: "List".into(),
+                                })),
                             );
                         }
                         self.diagnostics.push(Diagnostic::error(
@@ -2143,7 +2672,11 @@ impl IrBuilder {
                         if let [value] = args.as_slice() {
                             let value = self.build_expr(value);
                             let result = value.get_type();
-                            return self.runtime("ube_task_completed_value", vec![value], Type::Async(Box::new(result)));
+                            return self.runtime(
+                                "ube_task_completed_value",
+                                vec![value],
+                                Type::Async(Box::new(result)),
+                            );
                         }
                         return IrOperand::Null;
                     }
@@ -2151,50 +2684,106 @@ impl IrBuilder {
                         if let [error] = args.as_slice() {
                             let error = self.build_expr(error);
                             let record = self.make_exception(error, args[0].span);
-                            return self.runtime("ube_task_failed", vec![record], Type::Async(Box::new(Type::Void)));
+                            return self.runtime(
+                                "ube_task_failed",
+                                vec![record],
+                                Type::Async(Box::new(Type::Void)),
+                            );
                         }
                         return IrOperand::Null;
                     }
                     if async_class && member == "delay" {
                         if let [milliseconds] = args.as_slice() {
                             let milliseconds = self.build_expr(milliseconds);
-                            return self.runtime("ube_task_delay", vec![milliseconds], Type::Async(Box::new(Type::Void)));
+                            return self.runtime(
+                                "ube_task_delay",
+                                vec![milliseconds],
+                                Type::Async(Box::new(Type::Void)),
+                            );
                         }
                         return IrOperand::Null;
                     }
                 }
                 if let ExprKind::MemberAccess { object, member, .. } = &callee.kind {
                     if let Some(class_name) = self.static_class(object) {
-                        if let Some(method) = self.class_decls.get(&class_name).and_then(|c| c.methods.iter().find(|m| m.is_static && m.name == *member)).cloned() {
-                            let args = args.iter().zip(&method.params).map(|(arg, param)| {
-                                let value = self.build_expr(arg);
-                                self.cast(value, self.type_spec_to_type(&param.type_spec))
-                            }).collect();
-                            let result_ty = method.return_type.as_ref().map_or(if method.is_async { Type::Int } else { Type::Void }, |t| self.type_spec_to_type(t));
+                        if let Some(method) = self
+                            .class_decls
+                            .get(&class_name)
+                            .and_then(|c| {
+                                c.methods.iter().find(|m| m.is_static && m.name == *member)
+                            })
+                            .cloned()
+                        {
+                            let args = args
+                                .iter()
+                                .zip(&method.params)
+                                .map(|(arg, param)| {
+                                    let value = self.build_expr(arg);
+                                    self.cast(value, self.type_spec_to_type(&param.type_spec))
+                                })
+                                .collect();
+                            let result_ty = method.return_type.as_ref().map_or(
+                                if method.is_async {
+                                    Type::Int
+                                } else {
+                                    Type::Void
+                                },
+                                |t| self.type_spec_to_type(t),
+                            );
                             let dest = self.fresh_reg();
                             // The native ABI carries an empty context for static calls.
                             let receiver = IrOperand::NullOf(Type::Bytes);
                             if method.is_async {
                                 let callback = format!("ube_async_thunk_{}", self.next_async_thunk);
                                 self.next_async_thunk += 1;
-                                self.emit(IrInstruction::SpawnAsyncCall { dest, callback, class_name, method_name: member.clone(), receiver, args, result_ty: result_ty.clone() });
+                                self.emit(IrInstruction::SpawnAsyncCall {
+                                    dest,
+                                    callback,
+                                    class_name,
+                                    method_name: member.clone(),
+                                    receiver,
+                                    args,
+                                    result_ty: result_ty.clone(),
+                                });
                                 return IrOperand::Register(dest, Type::Async(Box::new(result_ty)));
                             }
-                            self.emit(IrInstruction::CallMethod { dest: (result_ty != Type::Void).then_some(dest), class_name, method_name: member.clone(), receiver, args, ret_ty: result_ty.clone() });
-                            return if result_ty == Type::Void { IrOperand::Null } else { IrOperand::Register(dest, result_ty) };
+                            self.emit(IrInstruction::CallMethod {
+                                dest: (result_ty != Type::Void).then_some(dest),
+                                class_name,
+                                method_name: member.clone(),
+                                receiver,
+                                args,
+                                ret_ty: result_ty.clone(),
+                            });
+                            return if result_ty == Type::Void {
+                                IrOperand::Null
+                            } else {
+                                IrOperand::Register(dest, result_ty)
+                            };
                         }
                     }
                 }
-                if matches!(&callee.kind, ExprKind::MemberAccess { object, member, .. } if member == "mock" && matches!(&object.kind, ExprKind::Identifier(name) if name == "Mockery" && self.lookup_var(name).is_none())) {
-                    if let [Expr { kind: ExprKind::Identifier(contract), .. }] = args.as_slice() {
+                if matches!(&callee.kind, ExprKind::MemberAccess { object, member, .. } if member == "mock" && matches!(&object.kind, ExprKind::Identifier(name) if name == "Mockery" && self.lookup_var(name).is_none()))
+                {
+                    if let [Expr {
+                        kind: ExprKind::Identifier(contract),
+                        ..
+                    }] = args.as_slice()
+                    {
                         let id = self.runtime("ube_mockery_create", vec![], Type::Long);
                         let dest = self.fresh_reg();
                         let name = crate::mockery::class_name(contract);
-                        self.emit(IrInstruction::InstantiateClass { dest, class_name: name.clone(), args: vec![id] });
+                        self.emit(IrInstruction::InstantiateClass {
+                            dest,
+                            class_name: name.clone(),
+                            args: vec![id],
+                        });
                         return IrOperand::Register(dest, Type::Class { name });
                     }
                 }
-                if let Some(result) = self.build_orm_call(callee, args) { return result; }
+                if let Some(result) = self.build_orm_call(callee, args) {
+                    return result;
+                }
                 let mut prepared_receiver = None;
                 if let ExprKind::MemberAccess { object, member, .. } = &callee.kind {
                     if let Some(method) = match member.as_str() {
@@ -2210,7 +2799,10 @@ impl IrBuilder {
                         let is_static = matches!(&object.kind, ExprKind::Identifier(name) if self.lookup_var(name).is_none());
                         if !is_static {
                             let receiver = self.build_expr(object);
-                            let is_server = receiver.get_type() == (Type::Class { name: "Server".into() });
+                            let is_server = receiver.get_type()
+                                == (Type::Class {
+                                    name: "Server".into(),
+                                });
                             prepared_receiver = Some(receiver);
                             if is_server {
                                 if args.len() != 2 {
@@ -2222,7 +2814,8 @@ impl IrBuilder {
                                 }
                                 let server = prepared_receiver.take().unwrap();
                                 let path = self.build_expr(&args[0]);
-                                let Some((handler_symbol, context)) = self.build_server_handler(&args[1])
+                                let Some((handler_symbol, context)) =
+                                    self.build_server_handler(&args[1])
                                 else {
                                     return IrOperand::Null;
                                 };
@@ -2238,9 +2831,13 @@ impl IrBuilder {
                         }
                     }
                 }
-                let document_target=matches!(&callee.kind,ExprKind::MemberAccess{object,member,..}
+                let document_target = matches!(&callee.kind,ExprKind::MemberAccess{object,member,..}
                     if ["partialParse","to"].contains(&member.as_str())&&matches!(&object.kind,ExprKind::Identifier(name) if ["Xml","Json"].contains(&name.as_str())&&self.lookup_var(name).is_none()));
-                let arg_ops: Vec<IrOperand> = args.iter().take(if document_target {1}else{args.len()}).map(|a| self.build_expr(a)).collect();
+                let arg_ops: Vec<IrOperand> = args
+                    .iter()
+                    .take(if document_target { 1 } else { args.len() })
+                    .map(|a| self.build_expr(a))
+                    .collect();
                 match &callee.kind {
                     ExprKind::MemberAccess { object, member, .. } => {
                         let static_class_name = match &object.kind {
@@ -2254,11 +2851,26 @@ impl IrBuilder {
                         let obj_op = if static_class_name.is_some() {
                             IrOperand::Null
                         } else {
-                            prepared_receiver.take().unwrap_or_else(|| self.build_expr(object))
+                            prepared_receiver
+                                .take()
+                                .unwrap_or_else(|| self.build_expr(object))
                         };
-                        let stream_receiver = static_class_name.as_ref().map(|name| Type::Class { name: name.clone() }).unwrap_or_else(|| obj_op.get_type());
-                        if let Some(Ok(result)) = crate::streams::call(&stream_receiver, member, &arg_ops.iter().map(IrOperand::get_type).collect::<Vec<_>>()) {
-                            return self.build_stream_call(&stream_receiver, obj_op, member, arg_ops, result);
+                        let stream_receiver = static_class_name
+                            .as_ref()
+                            .map(|name| Type::Class { name: name.clone() })
+                            .unwrap_or_else(|| obj_op.get_type());
+                        if let Some(Ok(result)) = crate::streams::call(
+                            &stream_receiver,
+                            member,
+                            &arg_ops.iter().map(IrOperand::get_type).collect::<Vec<_>>(),
+                        ) {
+                            return self.build_stream_call(
+                                &stream_receiver,
+                                obj_op,
+                                member,
+                                arg_ops,
+                                result,
+                            );
                         }
                         let dest = self.fresh_reg();
                         let mut class_name =
@@ -2272,72 +2884,162 @@ impl IrBuilder {
                                 _ => "App".into(),
                             });
                         if crate::builtins::SQL_CLASSES.contains(&class_name.as_str()) {
-                            if let Some(method) = crate::builtins::sql_call_method(&class_name, member, &arg_ops.iter().map(|arg| arg.get_type()).collect::<Vec<_>>()) {
+                            if let Some(method) = crate::builtins::sql_call_method(
+                                &class_name,
+                                member,
+                                &arg_ops.iter().map(|arg| arg.get_type()).collect::<Vec<_>>(),
+                            ) {
                                 let mut args = Vec::new();
-                                if !method.is_static { args.push(obj_op); }
-                                args.extend(arg_ops.into_iter().zip(&method.params).map(|(arg, ty)| self.cast(arg, ty.clone())));
+                                if !method.is_static {
+                                    args.push(obj_op);
+                                }
+                                args.extend(
+                                    arg_ops
+                                        .into_iter()
+                                        .zip(&method.params)
+                                        .map(|(arg, ty)| self.cast(arg, ty.clone())),
+                                );
                                 return self.runtime(method.symbol, args, method.result);
                             }
                         }
                         if crate::rest_in_peace::CLASSES.contains(&class_name.as_str()) {
-                            if let Some(method) = crate::rest_in_peace::methods(&class_name).into_iter().find(|m| m.name == member) {
+                            if let Some(method) = crate::rest_in_peace::methods(&class_name)
+                                .into_iter()
+                                .find(|m| m.name == member)
+                            {
                                 let mut call_args = Vec::new();
-                                if !method.is_static { call_args.push(obj_op); }
+                                if !method.is_static {
+                                    call_args.push(obj_op);
+                                }
                                 call_args.extend(arg_ops);
                                 return self.runtime(method.symbol, call_args, method.result);
                             }
                         }
                         if crate::builtins::AUTH_CLASSES.contains(&class_name.as_str()) {
-                            if let Some(method) = crate::builtins::auth_methods(&class_name).into_iter().find(|m| m.name == member) {
+                            if let Some(method) = crate::builtins::auth_methods(&class_name)
+                                .into_iter()
+                                .find(|m| m.name == member)
+                            {
                                 let mut args = Vec::new();
-                                if !method.is_static { args.push(obj_op); }
-                                args.extend(arg_ops.into_iter().zip(&method.params).map(|(arg, ty)| self.cast(arg, ty.clone())));
+                                if !method.is_static {
+                                    args.push(obj_op);
+                                }
+                                args.extend(
+                                    arg_ops
+                                        .into_iter()
+                                        .zip(&method.params)
+                                        .map(|(arg, ty)| self.cast(arg, ty.clone())),
+                                );
                                 return self.runtime(method.symbol, args, method.result);
                             }
                         }
                         if ["TaskOutcome", "TaskOutcomes"].contains(&class_name.as_str()) {
-                            if let Some(method) = crate::builtins::task_outcome_methods(&class_name).into_iter().find(|m| m.name == member) {
-                                let mut args = vec![obj_op]; args.extend(arg_ops);
+                            if let Some(method) = crate::builtins::task_outcome_methods(&class_name)
+                                .into_iter()
+                                .find(|m| m.name == member)
+                            {
+                                let mut args = vec![obj_op];
+                                args.extend(arg_ops);
                                 return self.runtime(method.symbol, args, method.result);
                             }
                         }
-                        if member == "stacktrace" && (class_name == "Error" || self.trait_members.get("Error").is_some_and(|members| members.contains(&class_name)) || self.trait_signatures.get(&(class_name.clone(), "message".into())).is_some_and(|(params, result)| params.is_empty() && *result == Type::String)) {
+                        if member == "stacktrace"
+                            && (class_name == "Error"
+                                || self
+                                    .trait_members
+                                    .get("Error")
+                                    .is_some_and(|members| members.contains(&class_name))
+                                || self
+                                    .trait_signatures
+                                    .get(&(class_name.clone(), "message".into()))
+                                    .is_some_and(|(params, result)| {
+                                        params.is_empty() && *result == Type::String
+                                    }))
+                        {
                             let object = self.cast(obj_op, Type::Bytes);
-                            return self.runtime("ube_exception_stacktrace", vec![object], Type::String);
+                            return self.runtime(
+                                "ube_exception_stacktrace",
+                                vec![object],
+                                Type::String,
+                            );
                         }
-                        if member=="toXml" {
-                            if class_name=="XmlDocument"||class_name=="XmlElement" {return self.runtime("ube_xmldocument_to_string",vec![obj_op],Type::String);}
-                            let dest=self.fresh_reg();
-                            self.emit(IrInstruction::XmlEncode{dest,value:obj_op,options:arg_ops.into_iter().next()});
-                            return IrOperand::Register(dest,Type::String);
+                        if member == "toXml" {
+                            if class_name == "XmlDocument" || class_name == "XmlElement" {
+                                return self.runtime(
+                                    "ube_xmldocument_to_string",
+                                    vec![obj_op],
+                                    Type::String,
+                                );
+                            }
+                            let dest = self.fresh_reg();
+                            self.emit(IrInstruction::XmlEncode {
+                                dest,
+                                value: obj_op,
+                                options: arg_ops.into_iter().next(),
+                            });
+                            return IrOperand::Register(dest, Type::String);
                         }
                         if crate::builtins::XML_CLASSES.contains(&class_name.as_str()) {
-                            if class_name=="XmlElement"&&member=="text"&&arg_ops.is_empty() {return self.runtime("ube_xmlement_get_text",vec![obj_op],Type::String);}
-                            if let Some(method)=crate::builtins::xml_methods(&class_name).into_iter().find(|m|m.name==member) {
-                                let mut call_args=Vec::new();if !method.is_static{call_args.push(obj_op);}
-                                call_args.extend(if class_name=="Xml"&&["partialParse","to"].contains(&member.as_str()){arg_ops.into_iter().take(1).collect::<Vec<_>>()}else{arg_ops});
-                                return self.runtime(method.symbol,call_args,method.result);
+                            if class_name == "XmlElement" && member == "text" && arg_ops.is_empty()
+                            {
+                                return self.runtime(
+                                    "ube_xmlement_get_text",
+                                    vec![obj_op],
+                                    Type::String,
+                                );
+                            }
+                            if let Some(method) = crate::builtins::xml_methods(&class_name)
+                                .into_iter()
+                                .find(|m| m.name == member)
+                            {
+                                let mut call_args = Vec::new();
+                                if !method.is_static {
+                                    call_args.push(obj_op);
+                                }
+                                call_args.extend(
+                                    if class_name == "Xml"
+                                        && ["partialParse", "to"].contains(&member.as_str())
+                                    {
+                                        arg_ops.into_iter().take(1).collect::<Vec<_>>()
+                                    } else {
+                                        arg_ops
+                                    },
+                                );
+                                return self.runtime(method.symbol, call_args, method.result);
                             }
                         }
                         if member == "toJson" {
                             let value = obj_op;
-                            let dest = self.fresh_reg(); self.emit(IrInstruction::JsonEncode { dest, value });
+                            let dest = self.fresh_reg();
+                            self.emit(IrInstruction::JsonEncode { dest, value });
                             return IrOperand::Register(dest, Type::String);
                         }
                         if class_name == "Json" {
-                            return self.runtime("ube_json_parse", arg_ops.into_iter().take(1).collect(), Type::Class {name:"JsonObject".into()});
+                            return self.runtime(
+                                "ube_json_parse",
+                                arg_ops.into_iter().take(1).collect(),
+                                Type::Class {
+                                    name: "JsonObject".into(),
+                                },
+                            );
                         }
 
                         if class_name == "JsonArray" {
                             let (symbol, ty) = match member.as_str() {
                                 "length" => ("ube_jsonarray_len", Type::Int),
-                                "get" => ("ube_jsonarray_get", Type::Class { name: "JsonObject".into() }),
+                                "get" => (
+                                    "ube_jsonarray_get",
+                                    Type::Class {
+                                        name: "JsonObject".into(),
+                                    },
+                                ),
                                 _ => ("ube_jsonarray_get_string", Type::String),
                             };
-                            let mut args = vec![obj_op]; args.extend(arg_ops); return self.runtime(symbol, args, ty);
+                            let mut args = vec![obj_op];
+                            args.extend(arg_ops);
+                            return self.runtime(symbol, args, ty);
                         }
-                        if class_name == "JsonObject"
-                        {
+                        if class_name == "JsonObject" {
                             let symbol = match member.as_str() {
                                 "getString" => "ube_jsonobject_get_string",
                                 "getInt" => "ube_jsonobject_get_int",
@@ -2374,60 +3076,128 @@ impl IrBuilder {
                         }
 
                         if class_name == "KeyValueStore" {
-                            if let Some(method) = crate::builtins::key_value_store_methods().into_iter().find(|m| m.name == member) {
-                                let mut args: Vec<_> = arg_ops.into_iter().zip(method.params).map(|(arg, ty)| self.cast(arg, ty)).collect();
-                                if !method.is_static { args.insert(0, obj_op); }
+                            if let Some(method) = crate::builtins::key_value_store_methods()
+                                .into_iter()
+                                .find(|m| m.name == member)
+                            {
+                                let mut args: Vec<_> = arg_ops
+                                    .into_iter()
+                                    .zip(method.params)
+                                    .map(|(arg, ty)| self.cast(arg, ty))
+                                    .collect();
+                                if !method.is_static {
+                                    args.insert(0, obj_op);
+                                }
                                 return self.runtime(method.symbol, args, method.result);
                             }
                         }
                         if class_name == "Cache" {
-                            if let Some(method) = crate::builtins::cache_methods().into_iter().find(|m| m.name == member) {
-                                let mut args: Vec<_> = arg_ops.into_iter().zip(method.params).map(|(arg, ty)| self.cast(arg, ty)).collect();
-                                if !method.is_static { args.insert(0, obj_op); }
+                            if let Some(method) = crate::builtins::cache_methods()
+                                .into_iter()
+                                .find(|m| m.name == member)
+                            {
+                                let mut args: Vec<_> = arg_ops
+                                    .into_iter()
+                                    .zip(method.params)
+                                    .map(|(arg, ty)| self.cast(arg, ty))
+                                    .collect();
+                                if !method.is_static {
+                                    args.insert(0, obj_op);
+                                }
                                 return self.runtime(method.symbol, args, method.result);
                             }
                         }
                         if crate::builtins::OBSERVABILITY_CLASSES.contains(&class_name.as_str()) {
-                            if let Some(method) = crate::builtins::observability_methods(&class_name).into_iter().find(|m| m.name == member) {
-                                let args = arg_ops.into_iter().zip(method.params).map(|(arg, ty)| self.cast(arg, ty)).collect();
+                            if let Some(method) =
+                                crate::builtins::observability_methods(&class_name)
+                                    .into_iter()
+                                    .find(|m| m.name == member)
+                            {
+                                let args = arg_ops
+                                    .into_iter()
+                                    .zip(method.params)
+                                    .map(|(arg, ty)| self.cast(arg, ty))
+                                    .collect();
                                 return self.runtime(method.symbol, args, method.result);
                             }
                         }
                         if class_name == "Env" {
-                            if let Some(method) = crate::builtins::env_methods().into_iter().find(|m| m.name == member) {
+                            if let Some(method) = crate::builtins::env_methods()
+                                .into_iter()
+                                .find(|m| m.name == member)
+                            {
                                 return self.runtime(method.symbol, arg_ops, method.result);
                             }
                         }
                         if class_name == "Session" {
                             let mut args = vec![obj_op];
                             args.extend(arg_ops);
-                            let result = if member == "get" { Type::Nullable(Box::new(Type::String)) } else { Type::Void };
+                            let result = if member == "get" {
+                                Type::Nullable(Box::new(Type::String))
+                            } else {
+                                Type::Void
+                            };
                             return self.runtime(&format!("ube_session_{}", member), args, result);
                         }
                         if class_name == "ConsoleArgs" {
-                            if let Some(method) = crate::builtins::console_args_methods().into_iter().find(|m| m.name == member) {
-                                let mut args = vec![obj_op]; args.extend(arg_ops);
+                            if let Some(method) = crate::builtins::console_args_methods()
+                                .into_iter()
+                                .find(|m| m.name == member)
+                            {
+                                let mut args = vec![obj_op];
+                                args.extend(arg_ops);
                                 return self.runtime(method.symbol, args, method.result);
                             }
                         }
                         if class_name == "Log" || class_name == "Console" {
                             if class_name == "Console" && member == "args" {
-                                return self.runtime("ube_console_args", arg_ops, Type::Class { name: "ConsoleArgs".into() });
+                                return self.runtime(
+                                    "ube_console_args",
+                                    arg_ops,
+                                    Type::Class {
+                                        name: "ConsoleArgs".into(),
+                                    },
+                                );
                             }
-                            if class_name == "Console" && ["read", "readLine"].contains(&member.as_str()) {
-                                let symbol = if member == "read" { "ube_console_read" } else { "ube_console_read_line" };
-                                return self.runtime(symbol, arg_ops, Type::Nullable(Box::new(Type::String)));
+                            if class_name == "Console"
+                                && ["read", "readLine"].contains(&member.as_str())
+                            {
+                                let symbol = if member == "read" {
+                                    "ube_console_read"
+                                } else {
+                                    "ube_console_read_line"
+                                };
+                                return self.runtime(
+                                    symbol,
+                                    arg_ops,
+                                    Type::Nullable(Box::new(Type::String)),
+                                );
                             }
-                            if class_name == "Log" && ["put", "get", "remove", "clear"].contains(&member.as_str()) {
-                                let result = if member == "get" { Type::Nullable(Box::new(Type::String)) } else { Type::Void };
-                                return self.runtime(&format!("ube_log_{}", member), arg_ops, result);
+                            if class_name == "Log"
+                                && ["put", "get", "remove", "clear"].contains(&member.as_str())
+                            {
+                                let result = if member == "get" {
+                                    Type::Nullable(Box::new(Type::String))
+                                } else {
+                                    Type::Void
+                                };
+                                return self.runtime(
+                                    &format!("ube_log_{}", member),
+                                    arg_ops,
+                                    result,
+                                );
                             }
                             if member == "setLevel" {
                                 return self.runtime("ube_log_set_level", arg_ops, Type::Void);
                             }
                             let mode = match member.as_str() {
-                                "debug" => 0, "info" => 1, "warn" => 2, "error" => 3,
-                                "print" => 4, "printLine" => 5, _ => 1,
+                                "debug" => 0,
+                                "info" => 1,
+                                "warn" => 2,
+                                "error" => 3,
+                                "print" => 4,
+                                "printLine" => 5,
+                                _ => 1,
                             };
                             let mut value = arg_ops.into_iter().next().unwrap_or(IrOperand::Null);
                             if matches!(value.get_type(), Type::Class { .. }) {
@@ -2437,9 +3207,15 @@ impl IrBuilder {
                             let inner = ty.nullable_scalar_inner().unwrap_or(&ty);
                             let suffix = match inner {
                                 Type::Int | Type::Long | Type::Byte => "i64",
-                                Type::Decimal => "f64", Type::Bool => "bool", _ => "str",
+                                Type::Decimal => "f64",
+                                Type::Bool => "bool",
+                                _ => "str",
                             };
-                            self.runtime(&format!("ube_output_{}", suffix), vec![IrOperand::ConstantInt(mode), value], Type::Void);
+                            self.runtime(
+                                &format!("ube_output_{}", suffix),
+                                vec![IrOperand::ConstantInt(mode), value],
+                                Type::Void,
+                            );
                             return IrOperand::Null;
                         }
                         if self.trait_members.contains_key(&class_name) {
@@ -2455,9 +3231,13 @@ impl IrBuilder {
                             .filter(|method| method.is_async)
                             .cloned();
                         if let Some(method) = async_method {
-                            let arg_ops = arg_ops.into_iter().zip(&method.params).map(|(value, param)| {
-                                self.cast(value, self.type_spec_to_type(&param.type_spec))
-                            }).collect();
+                            let arg_ops = arg_ops
+                                .into_iter()
+                                .zip(&method.params)
+                                .map(|(value, param)| {
+                                    self.cast(value, self.type_spec_to_type(&param.type_spec))
+                                })
+                                .collect();
                             let dest = self.fresh_reg();
                             let result_ty = method
                                 .return_type
@@ -2477,19 +3257,32 @@ impl IrBuilder {
                             return IrOperand::Register(dest, Type::Async(Box::new(result_ty)));
                         }
 
-                        let setter_field = self.class_decls.get(&class_name)
-                            .and_then(|c| c.primary_params.iter().enumerate()
-                                .find(|(_, p)| p.name == *member && p.is_var && arg_ops.len() == 1))
+                        let setter_field = self
+                            .class_decls
+                            .get(&class_name)
+                            .and_then(|c| {
+                                c.primary_params.iter().enumerate().find(|(_, p)| {
+                                    p.name == *member && p.is_var && arg_ops.len() == 1
+                                })
+                            })
                             .map(|(index, p)| (index, self.type_spec_to_type(&p.type_spec)));
                         if let Some((field_index, field_ty)) = setter_field {
                             let value = self.cast(arg_ops[0].clone(), field_ty);
                             if let IrOperand::Register(ptr, _) = obj_op {
-                                self.emit(IrInstruction::StoreField { ptr, class_name, field_index, val: value });
+                                self.emit(IrInstruction::StoreField {
+                                    ptr,
+                                    class_name,
+                                    field_index,
+                                    val: value,
+                                });
                             }
                             return IrOperand::Null;
                         }
 
-                        if self.class_decls.get(&class_name).is_some_and(|c| c.methods.iter().any(|m| m.name == *member) || c.primary_params.iter().any(|p| p.name == *member)) {
+                        if self.class_decls.get(&class_name).is_some_and(|c| {
+                            c.methods.iter().any(|m| m.name == *member)
+                                || c.primary_params.iter().any(|p| p.name == *member)
+                        }) {
                             let mut method_name = member.clone();
                             let specialize_first = self.class_decls.get(&class_name)
                                 .and_then(|class| class.methods.iter().find(|method| method.name == *member))
@@ -2498,15 +3291,34 @@ impl IrBuilder {
                                         && method.params.iter().filter(|p| matches!(&p.type_spec, TypeSpec::Class(name) if self.trait_members.contains_key(name))).count() == 1
                                 });
                             if specialize_first {
-                                if let Some(IrOperand::Register(_, Type::Class { name })) = arg_ops.first() {
+                                if let Some(IrOperand::Register(_, Type::Class { name })) =
+                                    arg_ops.first()
+                                {
                                     let specialized = format!("{}_{}", member, name);
-                                    if self.method_return_types.contains_key(&(class_name.clone(), specialized.clone())) { method_name = specialized; }
+                                    if self
+                                        .method_return_types
+                                        .contains_key(&(class_name.clone(), specialized.clone()))
+                                    {
+                                        method_name = specialized;
+                                    }
                                 }
                             }
-                            let ret_ty = self.method_return_types.get(&(class_name.clone(), method_name.clone())).cloned().unwrap_or(Type::Void);
+                            let ret_ty = self
+                                .method_return_types
+                                .get(&(class_name.clone(), method_name.clone()))
+                                .cloned()
+                                .unwrap_or(Type::Void);
                             let dest = (ret_ty != Type::Void).then(|| self.fresh_reg());
-                            self.emit(IrInstruction::CallMethod { dest, class_name, method_name, receiver: obj_op, args: arg_ops, ret_ty: ret_ty.clone() });
-                            return dest.map_or(IrOperand::Null, |d| IrOperand::Register(d, ret_ty));
+                            self.emit(IrInstruction::CallMethod {
+                                dest,
+                                class_name,
+                                method_name,
+                                receiver: obj_op,
+                                args: arg_ops,
+                                ret_ty: ret_ty.clone(),
+                            });
+                            return dest
+                                .map_or(IrOperand::Null, |d| IrOperand::Register(d, ret_ty));
                         }
 
                         if class_name == "List" {
@@ -2571,9 +3383,16 @@ impl IrBuilder {
                         if class_name == "Channel" {
                             let arg_ops = if member == "send" {
                                 if let Type::Channel(element) = obj_op.get_type() {
-                                    arg_ops.into_iter().map(|value| self.cast(value, (*element).clone())).collect()
-                                } else { arg_ops }
-                            } else { arg_ops };
+                                    arg_ops
+                                        .into_iter()
+                                        .map(|value| self.cast(value, (*element).clone()))
+                                        .collect()
+                                } else {
+                                    arg_ops
+                                }
+                            } else {
+                                arg_ops
+                            };
                             let symbol = match member.as_str() {
                                 "send" => "ube_channel_send_async",
                                 "close" => "ube_channel_close",
@@ -2624,13 +3443,20 @@ impl IrBuilder {
                                     Type::Async(result) => Type::Async(result),
                                     _ => Type::Async(Box::new(Type::Int)),
                                 },
-                                "all" => Type::Async(Box::new(Type::Class { name: "List".into() })),
-                                "allSettled" => Type::Async(Box::new(Type::Class { name: "TaskOutcomes".into() })),
+                                "all" => Type::Async(Box::new(Type::Class {
+                                    name: "List".into(),
+                                })),
+                                "allSettled" => Type::Async(Box::new(Type::Class {
+                                    name: "TaskOutcomes".into(),
+                                })),
                                 "cancel" | "isCompleted" | "isCancelled" => Type::Bool,
                                 _ => Type::Async(Box::new(Type::Int)),
                             };
                             let mut call_args = Vec::new();
-                            if matches!(member.as_str(), "cancel" | "timeout" | "isCompleted" | "isCancelled") {
+                            if matches!(
+                                member.as_str(),
+                                "cancel" | "timeout" | "isCompleted" | "isCancelled"
+                            ) {
                                 call_args.push(obj_op);
                                 if member == "timeout" {
                                     call_args.extend(arg_ops);
@@ -2649,43 +3475,104 @@ impl IrBuilder {
 
                         if class_name == "Mockery" {
                             if let Some(kind) = member.strip_prefix("_call_") {
-                                let result = match kind { "int" => Type::Int, "long" => Type::Long, "byte" => Type::Byte, "bool" => Type::Bool, "decimal" => Type::Decimal, "string" => Type::String, _ => Type::Void };
-                                return self.runtime(&format!("ube_mockery_call_{kind}"), arg_ops, result);
+                                let result = match kind {
+                                    "int" => Type::Int,
+                                    "long" => Type::Long,
+                                    "byte" => Type::Byte,
+                                    "bool" => Type::Bool,
+                                    "decimal" => Type::Decimal,
+                                    "string" => Type::String,
+                                    _ => Type::Void,
+                                };
+                                return self.runtime(
+                                    &format!("ube_mockery_call_{kind}"),
+                                    arg_ops,
+                                    result,
+                                );
                             }
                             let mut call_args = arg_ops;
-                            let Type::Class { name } = call_args[0].get_type() else { unreachable!() };
-                            let IrOperand::Register(pointer, _) = call_args[0] else { unreachable!() };
+                            let Type::Class { name } = call_args[0].get_type() else {
+                                unreachable!()
+                            };
+                            let IrOperand::Register(pointer, _) = call_args[0] else {
+                                unreachable!()
+                            };
                             let id = self.fresh_reg();
-                            self.emit(IrInstruction::GetField { dest: id, ptr: pointer, class_name: name, field_index: 0, field_ty: Type::Long });
+                            self.emit(IrInstruction::GetField {
+                                dest: id,
+                                ptr: pointer,
+                                class_name: name,
+                                field_index: 0,
+                                field_ty: Type::Long,
+                            });
                             call_args[0] = IrOperand::Register(id, Type::Long);
                             let (symbol, result) = match member.as_str() {
                                 "returns" => {
-                                    let kind = match call_args[2].get_type() { Type::Int => "int", Type::Long => "long", Type::Byte => "byte", Type::Bool => "bool", Type::Decimal => "decimal", _ => "string" };
+                                    let kind = match call_args[2].get_type() {
+                                        Type::Int => "int",
+                                        Type::Long => "long",
+                                        Type::Byte => "byte",
+                                        Type::Bool => "bool",
+                                        Type::Decimal => "decimal",
+                                        _ => "string",
+                                    };
                                     (format!("ube_mockery_return_{kind}"), Type::Void)
                                 }
                                 "calls" => ("ube_mockery_calls".into(), Type::Long),
-                                "verifyNoCalls" => ("ube_mockery_verify_no_calls".into(), Type::Void),
+                                "verifyNoCalls" => {
+                                    ("ube_mockery_verify_no_calls".into(), Type::Void)
+                                }
                                 other => (format!("ube_mockery_{other}"), Type::Void),
                             };
                             return self.runtime(&symbol, call_args, result);
                         }
                         if class_name == "Testicle" {
                             if member == "fail" {
-                                return self.runtime("ube_testicle_check", vec![IrOperand::ConstantBool(false), arg_ops[0].clone()], Type::Void);
+                                return self.runtime(
+                                    "ube_testicle_check",
+                                    vec![IrOperand::ConstantBool(false), arg_ops[0].clone()],
+                                    Type::Void,
+                                );
                             }
                             let (condition, message) = if member == "isTrue" {
                                 (arg_ops[0].clone(), "Expected true")
                             } else {
                                 let dest = self.fresh_reg();
                                 let (left, right, op, message) = match member.as_str() {
-                                    "isFalse" => (arg_ops[0].clone(), IrOperand::ConstantBool(false), BinaryOp::Equal, "Expected false"),
-                                    "equal" => (arg_ops[0].clone(), arg_ops[1].clone(), BinaryOp::Equal, "Expected equal values"),
-                                    _ => (arg_ops[0].clone(), arg_ops[1].clone(), BinaryOp::NotEqual, "Expected different values"),
+                                    "isFalse" => (
+                                        arg_ops[0].clone(),
+                                        IrOperand::ConstantBool(false),
+                                        BinaryOp::Equal,
+                                        "Expected false",
+                                    ),
+                                    "equal" => (
+                                        arg_ops[0].clone(),
+                                        arg_ops[1].clone(),
+                                        BinaryOp::Equal,
+                                        "Expected equal values",
+                                    ),
+                                    _ => (
+                                        arg_ops[0].clone(),
+                                        arg_ops[1].clone(),
+                                        BinaryOp::NotEqual,
+                                        "Expected different values",
+                                    ),
                                 };
-                                self.emit(IrInstruction::Binary { dest, op, operand_ty: left.get_type(), left, right, result_ty: Type::Bool });
+                                self.emit(IrInstruction::Binary {
+                                    dest,
+                                    op,
+                                    operand_ty: left.get_type(),
+                                    left,
+                                    right,
+                                    result_ty: Type::Bool,
+                                });
                                 (IrOperand::Register(dest, Type::Bool), message)
                             };
-                            return self.runtime("ube_testicle_check", vec![condition, IrOperand::ConstantString(message.into())], Type::Void);
+                            return self.runtime(
+                                "ube_testicle_check",
+                                vec![condition, IrOperand::ConstantString(message.into())],
+                                Type::Void,
+                            );
                         }
                         if class_name == "GarbageCollector" {
                             let (symbol, result) = match member.as_str() {
@@ -2695,8 +3582,7 @@ impl IrBuilder {
                             };
                             return self.runtime(symbol, Vec::new(), result);
                         }
-                        if class_name == "Money"
-                        {
+                        if class_name == "Money" {
                             let symbol = match member.as_str() {
                                 "php" => "ube_money_php",
                                 "usd" => "ube_money_usd",
@@ -2716,8 +3602,17 @@ impl IrBuilder {
                             };
                             let dest = self.fresh_reg();
                             let mut call_args = Vec::new();
-                            if ["amount", "amountText", "currency", "add", "subtract", "multiply", "multiplyPercent", "convertExact"]
-                                .contains(&member.as_str())
+                            if [
+                                "amount",
+                                "amountText",
+                                "currency",
+                                "add",
+                                "subtract",
+                                "multiply",
+                                "multiplyPercent",
+                                "convertExact",
+                            ]
+                            .contains(&member.as_str())
                             {
                                 call_args.push(obj_op);
                             }
@@ -2741,8 +3636,7 @@ impl IrBuilder {
                             return IrOperand::Register(dest, ret_ty);
                         }
 
-                        if class_name == "DateTime"
-                        {
+                        if class_name == "DateTime" {
                             let symbol = match member.as_str() {
                                 "now" => "ube_datetime_now",
                                 "utc" => "ube_datetime_utc",
@@ -2808,9 +3702,18 @@ impl IrBuilder {
                             }
                             let ret_ty = match member.as_str() {
                                 "zone" | "format" => Type::String,
-                                "year" | "month" | "day" | "hour" | "minute" | "second"
-                                | "timestamp" | "unix" | "unixMilliseconds" | "unixNanos"
-                                | "differenceInSeconds" | "diffDays" => Type::Int,
+                                "year"
+                                | "month"
+                                | "day"
+                                | "hour"
+                                | "minute"
+                                | "second"
+                                | "timestamp"
+                                | "unix"
+                                | "unixMilliseconds"
+                                | "unixNanos"
+                                | "differenceInSeconds"
+                                | "diffDays" => Type::Int,
                                 _ => Type::Class {
                                     name: "DateTime".into(),
                                 },
@@ -3187,18 +4090,36 @@ impl IrBuilder {
                                 _ => "ube_math_pi",
                             };
                             let ret_ty = match member.as_str() {
-                                "sign" | "greatestCommonDivisor" | "leastCommonMultiple" => Type::Int,
+                                "sign" | "greatestCommonDivisor" | "leastCommonMultiple" => {
+                                    Type::Int
+                                }
                                 "isNaN" | "isInfinite" | "isFinite" | "isEven" | "isOdd" => {
                                     Type::Bool
                                 }
                                 _ => Type::Decimal,
                             };
                             // Match the native ABI even when source arguments are ints.
-                            let integer_args = matches!(symbol, "ube_math_is_even" | "ube_math_is_odd" | "ube_math_gcd" | "ube_math_lcm");
-                            let arg_ops = arg_ops.into_iter().enumerate().map(|(index, arg)| {
-                                let ty = if integer_args || (symbol == "ube_math_round_decimals" && index == 1) { Type::Long } else { Type::Decimal };
-                                self.cast(arg, ty)
-                            }).collect();
+                            let integer_args = matches!(
+                                symbol,
+                                "ube_math_is_even"
+                                    | "ube_math_is_odd"
+                                    | "ube_math_gcd"
+                                    | "ube_math_lcm"
+                            );
+                            let arg_ops = arg_ops
+                                .into_iter()
+                                .enumerate()
+                                .map(|(index, arg)| {
+                                    let ty = if integer_args
+                                        || (symbol == "ube_math_round_decimals" && index == 1)
+                                    {
+                                        Type::Long
+                                    } else {
+                                        Type::Decimal
+                                    };
+                                    self.cast(arg, ty)
+                                })
+                                .collect();
                             let dest = self.fresh_reg();
                             self.emit(IrInstruction::CallRuntime {
                                 dest: Some(dest),
@@ -3327,16 +4248,36 @@ impl IrBuilder {
                         }
 
                         if crate::builtins::SQLITE_CLASSES.contains(&class_name.as_str()) {
-                            if let Some(method) = crate::builtins::sqlite_methods(&class_name).into_iter().find(|m| m.name == member) {
+                            if let Some(method) = crate::builtins::sqlite_methods(&class_name)
+                                .into_iter()
+                                .find(|m| m.name == member)
+                            {
                                 let mut args = Vec::new();
-                                if !method.is_static { args.push(obj_op); }
-                                args.extend(arg_ops.into_iter().zip(&method.params).map(|(arg, ty)| self.cast(arg, ty.clone())));
+                                if !method.is_static {
+                                    args.push(obj_op);
+                                }
+                                args.extend(
+                                    arg_ops
+                                        .into_iter()
+                                        .zip(&method.params)
+                                        .map(|(arg, ty)| self.cast(arg, ty.clone())),
+                                );
                                 let dest = self.fresh_reg();
                                 self.emit(IrInstruction::CallRuntime {
-                                    dest: if method.result == Type::Void { None } else { Some(dest) },
-                                    symbol: method.symbol.into(), args, ret_ty: method.result.clone(),
+                                    dest: if method.result == Type::Void {
+                                        None
+                                    } else {
+                                        Some(dest)
+                                    },
+                                    symbol: method.symbol.into(),
+                                    args,
+                                    ret_ty: method.result.clone(),
                                 });
-                                return if method.result == Type::Void { IrOperand::Null } else { IrOperand::Register(dest, method.result) };
+                                return if method.result == Type::Void {
+                                    IrOperand::Null
+                                } else {
+                                    IrOperand::Register(dest, method.result)
+                                };
                             }
                         }
 
@@ -3541,7 +4482,13 @@ impl IrBuilder {
                         }
 
                         if class_name == "Request" && member == "session" {
-                            return self.runtime("ube_request_session", vec![obj_op], Type::Class { name: "Session".into() });
+                            return self.runtime(
+                                "ube_request_session",
+                                vec![obj_op],
+                                Type::Class {
+                                    name: "Session".into(),
+                                },
+                            );
                         }
                         if class_name == "Request"
                             || [
@@ -3607,13 +4554,39 @@ impl IrBuilder {
                             .contains(&member.as_str())
                         {
                             if member == "json" {
-                                return self.runtime("ube_response_json", arg_ops, Type::Class { name: "Response".into() });
+                                return self.runtime(
+                                    "ube_response_json",
+                                    arg_ops,
+                                    Type::Class {
+                                        name: "Response".into(),
+                                    },
+                                );
                             }
                             if member == "redirect" {
-                                return self.runtime("ube_response_redirect", arg_ops, Type::Class { name: "Response".into() });
+                                return self.runtime(
+                                    "ube_response_redirect",
+                                    arg_ops,
+                                    Type::Class {
+                                        name: "Response".into(),
+                                    },
+                                );
                             }
-                            if member == "html" || (member == "ok" && arg_ops.first().is_some_and(|arg| arg.get_type() == (Type::Class { name: "Html".into() }))) {
-                                return self.runtime("ube_response_html", arg_ops, Type::Class { name: "Response".into() });
+                            if member == "html"
+                                || (member == "ok"
+                                    && arg_ops.first().is_some_and(|arg| {
+                                        arg.get_type()
+                                            == (Type::Class {
+                                                name: "Html".into(),
+                                            })
+                                    }))
+                            {
+                                return self.runtime(
+                                    "ube_response_html",
+                                    arg_ops,
+                                    Type::Class {
+                                        name: "Response".into(),
+                                    },
+                                );
                             }
                             let status_code = match member.as_str() {
                                 "created" => 201,
@@ -3757,7 +4730,11 @@ impl IrBuilder {
             } => {
                 if let Some((key, ty)) = self.static_field(object, member) {
                     let dest = self.fresh_reg();
-                    self.emit(IrInstruction::LoadStatic { dest, key, ty: ty.clone() });
+                    self.emit(IrInstruction::LoadStatic {
+                        dest,
+                        key,
+                        ty: ty.clone(),
+                    });
                     return IrOperand::Register(dest, ty);
                 }
                 if *is_optional {
@@ -3847,47 +4824,87 @@ impl IrBuilder {
             }
             ExprKind::NullCoalescingAssign { target, value } => {
                 let static_target = match &target.kind {
-                    ExprKind::MemberAccess { object, member, .. } => self.static_field(object, member).is_some(),
+                    ExprKind::MemberAccess { object, member, .. } => {
+                        self.static_field(object, member).is_some()
+                    }
                     _ => false,
                 };
                 if !static_target {
-                    self.diagnostics.push(Diagnostic::error("null-coalescing assignment is not yet supported for this target", Some(target.span)));
+                    self.diagnostics.push(Diagnostic::error(
+                        "null-coalescing assignment is not yet supported for this target",
+                        Some(target.span),
+                    ));
                     return IrOperand::Null;
                 }
                 let old = self.build_expr(target);
                 let ty = old.get_type();
                 let result = self.fresh_reg();
-                self.emit(IrInstruction::Alloca { dest: result, ty: ty.clone() });
-                self.emit(IrInstruction::Store { val: old.clone(), ptr: result });
+                self.emit(IrInstruction::Alloca {
+                    dest: result,
+                    ty: ty.clone(),
+                });
+                self.emit(IrInstruction::Store {
+                    val: old.clone(),
+                    ptr: result,
+                });
                 let condition = self.fresh_reg();
                 self.emit(IrInstruction::Binary {
-                    dest: condition, op: BinaryOp::Equal, left: old,
-                    right: IrOperand::NullOf(ty.clone()), operand_ty: ty.clone(), result_ty: Type::Bool,
+                    dest: condition,
+                    op: BinaryOp::Equal,
+                    left: old,
+                    right: IrOperand::NullOf(ty.clone()),
+                    operand_ty: ty.clone(),
+                    result_ty: Type::Bool,
                 });
                 let absent = self.fresh_block();
                 let merge = self.fresh_block();
-                self.emit(IrInstruction::Branch { cond: IrOperand::Register(condition, Type::Bool), then_block: absent, else_block: merge });
+                self.emit(IrInstruction::Branch {
+                    cond: IrOperand::Register(condition, Type::Bool),
+                    then_block: absent,
+                    else_block: merge,
+                });
                 self.end_block();
                 self.current_block_id = Some(absent);
-                let assigned = self.build_expr(&Expr { kind: ExprKind::Assign { target: target.clone(), value: value.clone() }, span: expr.span });
+                let assigned = self.build_expr(&Expr {
+                    kind: ExprKind::Assign {
+                        target: target.clone(),
+                        value: value.clone(),
+                    },
+                    span: expr.span,
+                });
                 let assigned = self.cast(assigned, ty.clone());
-                self.emit(IrInstruction::Store { val: assigned, ptr: result });
+                self.emit(IrInstruction::Store {
+                    val: assigned,
+                    ptr: result,
+                });
                 self.emit(IrInstruction::Jump { target: merge });
                 self.end_block();
                 self.current_block_id = Some(merge);
                 let dest = self.fresh_reg();
-                self.emit(IrInstruction::Load { dest, ptr: result, ty: ty.clone() });
+                self.emit(IrInstruction::Load {
+                    dest,
+                    ptr: result,
+                    ty: ty.clone(),
+                });
                 IrOperand::Register(dest, ty)
             }
             ExprKind::Assign { target, value } => {
-                if let ExprKind::IndexAccess { target: list, index } = &target.kind {
+                if let ExprKind::IndexAccess {
+                    target: list,
+                    index,
+                } = &target.kind
+                {
                     // Evaluate each operand exactly once, in source order.
                     let receiver = self.build_expr(list);
                     if let Type::Sequence(element) = receiver.get_type() {
                         let index = self.build_expr(index);
                         let value = self.build_initializer(value, Some(&element));
                         let value = self.cast(value, *element);
-                        self.runtime("ube_sequence_list_set", vec![receiver, index, value.clone()], Type::Void);
+                        self.runtime(
+                            "ube_sequence_list_set",
+                            vec![receiver, index, value.clone()],
+                            Type::Void,
+                        );
                         return value;
                     }
                 }
@@ -3946,23 +4963,57 @@ impl IrBuilder {
                 }
                 let l_op = self.build_expr(left);
                 if op == &BinaryOp::NullCoalescing {
-                    let Type::Nullable(inner) = l_op.get_type() else { return l_op; };
+                    let Type::Nullable(inner) = l_op.get_type() else {
+                        return l_op;
+                    };
                     let ty = *inner;
                     let slot = self.fresh_reg();
-                    self.emit(IrInstruction::Alloca { dest: slot, ty: ty.clone() });
+                    self.emit(IrInstruction::Alloca {
+                        dest: slot,
+                        ty: ty.clone(),
+                    });
                     let condition = self.fresh_reg();
-                    self.emit(IrInstruction::Binary { dest: condition, op: BinaryOp::NotEqual, left: l_op.clone(), right: IrOperand::NullOf(l_op.get_type()), operand_ty: l_op.get_type(), result_ty: Type::Bool });
-                    let present = self.fresh_block(); let absent = self.fresh_block(); let merge = self.fresh_block();
-                    self.emit(IrInstruction::Branch { cond: IrOperand::Register(condition, Type::Bool), then_block: present, else_block: absent }); self.end_block();
+                    self.emit(IrInstruction::Binary {
+                        dest: condition,
+                        op: BinaryOp::NotEqual,
+                        left: l_op.clone(),
+                        right: IrOperand::NullOf(l_op.get_type()),
+                        operand_ty: l_op.get_type(),
+                        result_ty: Type::Bool,
+                    });
+                    let present = self.fresh_block();
+                    let absent = self.fresh_block();
+                    let merge = self.fresh_block();
+                    self.emit(IrInstruction::Branch {
+                        cond: IrOperand::Register(condition, Type::Bool),
+                        then_block: present,
+                        else_block: absent,
+                    });
+                    self.end_block();
                     self.current_block_id = Some(present);
-                    let value = self.cast(l_op, ty.clone()); self.emit(IrInstruction::Store { val: value, ptr: slot });
-                    self.emit(IrInstruction::Jump { target: merge }); self.end_block();
+                    let value = self.cast(l_op, ty.clone());
+                    self.emit(IrInstruction::Store {
+                        val: value,
+                        ptr: slot,
+                    });
+                    self.emit(IrInstruction::Jump { target: merge });
+                    self.end_block();
                     self.current_block_id = Some(absent);
-                    let value = self.build_expr(right); let value = self.cast(value, ty.clone());
-                    self.emit(IrInstruction::Store { val: value, ptr: slot });
-                    self.emit(IrInstruction::Jump { target: merge }); self.end_block();
+                    let value = self.build_expr(right);
+                    let value = self.cast(value, ty.clone());
+                    self.emit(IrInstruction::Store {
+                        val: value,
+                        ptr: slot,
+                    });
+                    self.emit(IrInstruction::Jump { target: merge });
+                    self.end_block();
                     self.current_block_id = Some(merge);
-                    let result = self.fresh_reg(); self.emit(IrInstruction::Load { dest: result, ptr: slot, ty: ty.clone() });
+                    let result = self.fresh_reg();
+                    self.emit(IrInstruction::Load {
+                        dest: result,
+                        ptr: slot,
+                        ty: ty.clone(),
+                    });
                     return IrOperand::Register(result, ty);
                 }
                 let r_op = self.build_expr(right);
@@ -3993,7 +5044,11 @@ impl IrBuilder {
             }
             ExprKind::Unary { op, operand } => {
                 let op_val = self.build_expr(operand);
-                let op_val = if matches!(op, UnaryOp::Not) { self.condition_to_bool(op_val) } else { op_val };
+                let op_val = if matches!(op, UnaryOp::Not) {
+                    self.condition_to_bool(op_val)
+                } else {
+                    op_val
+                };
                 let dest = self.fresh_reg();
                 let ty = op_val.get_type();
                 match op {
@@ -4077,34 +5132,66 @@ impl IrBuilder {
                 }
                 if let Type::Class { ref name } = target_op.get_type() {
                     if name == "ConsoleArgs" {
-                        return self.runtime("ube_args_get", vec![target_op, index_op], Type::String);
+                        return self.runtime(
+                            "ube_args_get",
+                            vec![target_op, index_op],
+                            Type::String,
+                        );
                     }
                     if name == "TaskOutcomes" {
-                        return self.runtime("ube_task_outcomes_get", vec![target_op, index_op], Type::Class { name: "TaskOutcome".into() });
+                        return self.runtime(
+                            "ube_task_outcomes_get",
+                            vec![target_op, index_op],
+                            Type::Class {
+                                name: "TaskOutcome".into(),
+                            },
+                        );
                     }
                     if name == "Map" {
                         let ty = Type::Nullable(Box::new(Type::Int));
                         let slot = self.fresh_reg();
-                        self.emit(IrInstruction::Alloca { dest: slot, ty: ty.clone() });
-                        let present = self.runtime("ube_map_contains_key", vec![target_op.clone(), index_op.clone()], Type::Bool);
+                        self.emit(IrInstruction::Alloca {
+                            dest: slot,
+                            ty: ty.clone(),
+                        });
+                        let present = self.runtime(
+                            "ube_map_contains_key",
+                            vec![target_op.clone(), index_op.clone()],
+                            Type::Bool,
+                        );
                         let found = self.fresh_block();
                         let absent = self.fresh_block();
                         let merge = self.fresh_block();
-                        self.emit(IrInstruction::Branch { cond: present, then_block: found, else_block: absent });
+                        self.emit(IrInstruction::Branch {
+                            cond: present,
+                            then_block: found,
+                            else_block: absent,
+                        });
                         self.end_block();
                         self.current_block_id = Some(found);
-                        let value = self.runtime("ube_map_get", vec![target_op, index_op], Type::Int);
+                        let value =
+                            self.runtime("ube_map_get", vec![target_op, index_op], Type::Int);
                         let value = self.cast(value, ty.clone());
-                        self.emit(IrInstruction::Store { val: value, ptr: slot });
+                        self.emit(IrInstruction::Store {
+                            val: value,
+                            ptr: slot,
+                        });
                         self.emit(IrInstruction::Jump { target: merge });
                         self.end_block();
                         self.current_block_id = Some(absent);
-                        self.emit(IrInstruction::Store { val: IrOperand::NullOf(ty.clone()), ptr: slot });
+                        self.emit(IrInstruction::Store {
+                            val: IrOperand::NullOf(ty.clone()),
+                            ptr: slot,
+                        });
                         self.emit(IrInstruction::Jump { target: merge });
                         self.end_block();
                         self.current_block_id = Some(merge);
                         let result = self.fresh_reg();
-                        self.emit(IrInstruction::Load { dest: result, ptr: slot, ty: ty.clone() });
+                        self.emit(IrInstruction::Load {
+                            dest: result,
+                            ptr: slot,
+                            ty: ty.clone(),
+                        });
                         return IrOperand::Register(result, ty);
                     }
                 }
@@ -4170,7 +5257,10 @@ impl IrBuilder {
                         }],
                     );
                     let record = self.make_exception(err_inst, expr.span);
-                    self.emit(IrInstruction::Store { val: record, ptr: err_ptr });
+                    self.emit(IrInstruction::Store {
+                        val: record,
+                        ptr: err_ptr,
+                    });
                     self.emit(IrInstruction::Jump {
                         target: check_target,
                     });
@@ -4208,11 +5298,22 @@ impl IrBuilder {
                     result_ty: result_ty.clone(),
                 });
                 self.route_await_error(error_dest);
-                if result_ty == Type::Void { IrOperand::Null } else { IrOperand::Register(dest, result_ty) }
+                if result_ty == Type::Void {
+                    IrOperand::Null
+                } else {
+                    IrOperand::Register(dest, result_ty)
+                }
             }
-            ExprKind::BlockClosure { params, body, return_type } => {
+            ExprKind::BlockClosure {
+                params,
+                body,
+                return_type,
+            } => {
                 let Some(return_type) = return_type.borrow().clone() else {
-                    self.diagnostics.push(Diagnostic::error("Block lambda requires semantic checking before lowering", Some(expr.span)));
+                    self.diagnostics.push(Diagnostic::error(
+                        "Block lambda requires semantic checking before lowering",
+                        Some(expr.span),
+                    ));
                     return IrOperand::Null;
                 };
                 self.build_function_closure(params, None, body, Some(return_type))
@@ -4225,14 +5326,25 @@ impl IrBuilder {
                 ));
                 IrOperand::Null
             }
-            ExprKind::Conditional { condition, when_true, when_false, result_type } => {
+            ExprKind::Conditional {
+                condition,
+                when_true,
+                when_false,
+                result_type,
+            } => {
                 // Interpolation expressions are reparsed during lowering. Infer their
                 // branch representation on a clone, without emitting or executing them.
                 let checked_type = result_type.borrow().clone();
                 let ty = checked_type.or_else(|| {
                     let mut probe = self.clone();
                     let condition_type = probe.build_expr(condition).get_type();
-                    if !matches!(condition_type, Type::Bool | Type::Nullable(_) | Type::Class { .. } | Type::AnonymousObject { .. }) {
+                    if !matches!(
+                        condition_type,
+                        Type::Bool
+                            | Type::Nullable(_)
+                            | Type::Class { .. }
+                            | Type::AnonymousObject { .. }
+                    ) {
                         return None;
                     }
                     let a = probe.build_expr(when_true).get_type();
@@ -4244,27 +5356,41 @@ impl IrBuilder {
                     return IrOperand::Null;
                 };
                 let slot = self.fresh_reg();
-                self.emit(IrInstruction::Alloca { dest: slot, ty: ty.clone() });
+                self.emit(IrInstruction::Alloca {
+                    dest: slot,
+                    ty: ty.clone(),
+                });
                 let yes = self.fresh_block();
                 let no = self.fresh_block();
                 let merge = self.fresh_block();
                 let value = self.build_expr(condition);
                 let cond = self.condition_to_bool(value);
-                self.emit(IrInstruction::Branch { cond, then_block: yes, else_block: no });
+                self.emit(IrInstruction::Branch {
+                    cond,
+                    then_block: yes,
+                    else_block: no,
+                });
                 self.end_block();
                 for (block, branch) in [(yes, when_true), (no, when_false)] {
                     self.current_block_id = Some(block);
                     let value = self.build_expr(branch);
                     let value = self.cast(value, ty.clone());
                     if !self.is_current_terminated() {
-                        self.emit(IrInstruction::Store { val: value, ptr: slot });
+                        self.emit(IrInstruction::Store {
+                            val: value,
+                            ptr: slot,
+                        });
                         self.emit(IrInstruction::Jump { target: merge });
                     }
                     self.end_block();
                 }
                 self.current_block_id = Some(merge);
                 let dest = self.fresh_reg();
-                self.emit(IrInstruction::Load { dest, ptr: slot, ty: ty.clone() });
+                self.emit(IrInstruction::Load {
+                    dest,
+                    ptr: slot,
+                    ty: ty.clone(),
+                });
                 IrOperand::Register(dest, ty)
             }
             ExprKind::If {
@@ -4429,15 +5555,27 @@ impl IrBuilder {
     fn static_class(&self, object: &Expr) -> Option<String> {
         match &object.kind {
             ExprKind::Identifier(name) if name == "static" => Some(self.current_class_name.clone()),
-            ExprKind::Identifier(name) if self.lookup_var(name).is_none() && self.class_decls.contains_key(name) => Some(name.clone()),
+            ExprKind::Identifier(name)
+                if self.lookup_var(name).is_none() && self.class_decls.contains_key(name) =>
+            {
+                Some(name.clone())
+            }
             _ => None,
         }
     }
 
     fn static_field(&self, object: &Expr, member: &str) -> Option<(String, Type)> {
         let class = self.static_class(object)?;
-        let field = self.class_decls.get(&class)?.static_fields.iter().find(|f| f.name == member)?;
-        Some((format!("{}.{}", class, member), self.type_spec_to_type(&field.type_spec)))
+        let field = self
+            .class_decls
+            .get(&class)?
+            .static_fields
+            .iter()
+            .find(|f| f.name == member)?;
+        Some((
+            format!("{}.{}", class, member),
+            self.type_spec_to_type(&field.type_spec),
+        ))
     }
 }
 

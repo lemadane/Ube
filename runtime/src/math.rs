@@ -231,8 +231,12 @@ pub extern "C" fn ube_securerandom_bytes(count: i64) -> *mut UbeList {
 }
 
 // Statistics
+/// # Safety
+/// Non-null pointers must reference live, aligned values of the expected type.
+/// String pointers must be readable and NUL-terminated; output buffers must be
+/// writable for their declared lengths. Callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_statistics_mean(list: *mut UbeList) -> f64 {
+pub unsafe extern "C" fn ube_statistics_mean(list: *mut UbeList) -> f64 {
     let len = ube_list_len(list);
     if len == 0 {
         return 0.0;
@@ -245,8 +249,12 @@ pub extern "C" fn ube_statistics_mean(list: *mut UbeList) -> f64 {
     sum / (len as f64)
 }
 
+/// # Safety
+/// Non-null pointers must reference live, aligned values of the expected type.
+/// String pointers must be readable and NUL-terminated; output buffers must be
+/// writable for their declared lengths. Callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_statistics_median(list: *mut UbeList) -> f64 {
+pub unsafe extern "C" fn ube_statistics_median(list: *mut UbeList) -> f64 {
     let len = ube_list_len(list);
     if len == 0 {
         return 0.0;
@@ -265,8 +273,12 @@ pub extern "C" fn ube_statistics_median(list: *mut UbeList) -> f64 {
     }
 }
 
+/// # Safety
+/// Non-null pointers must reference live, aligned values of the expected type.
+/// String pointers must be readable and NUL-terminated; output buffers must be
+/// writable for their declared lengths. Callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_statistics_variance(list: *mut UbeList) -> f64 {
+pub unsafe extern "C" fn ube_statistics_variance(list: *mut UbeList) -> f64 {
     let len = ube_list_len(list);
     if len <= 1 {
         return 0.0;
@@ -280,8 +292,12 @@ pub extern "C" fn ube_statistics_variance(list: *mut UbeList) -> f64 {
     sum_sq_diff / (len as f64)
 }
 
+/// # Safety
+/// Non-null pointers must reference live, aligned values of the expected type.
+/// String pointers must be readable and NUL-terminated; output buffers must be
+/// writable for their declared lengths. Callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_statistics_std_dev(list: *mut UbeList) -> f64 {
+pub unsafe extern "C" fn ube_statistics_std_dev(list: *mut UbeList) -> f64 {
     ube_statistics_variance(list).sqrt()
 }
 
@@ -342,8 +358,12 @@ pub extern "C" fn ube_probability_uniform(x: f64, min: f64, max: f64) -> f64 {
 }
 
 // Enhanced Statistics
+/// # Safety
+/// Non-null pointers must reference live, aligned values of the expected type.
+/// String pointers must be readable and NUL-terminated; output buffers must be
+/// writable for their declared lengths. Callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_statistics_percentile(list: *mut UbeList, p: f64) -> f64 {
+pub unsafe extern "C" fn ube_statistics_percentile(list: *mut UbeList, p: f64) -> f64 {
     let len = ube_list_len(list);
     if len == 0 {
         return 0.0;
@@ -365,8 +385,15 @@ pub extern "C" fn ube_statistics_percentile(list: *mut UbeList, p: f64) -> f64 {
     }
 }
 
+/// # Safety
+/// Non-null pointers must reference live, aligned values of the expected type.
+/// String pointers must be readable and NUL-terminated; output buffers must be
+/// writable for their declared lengths. Callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_statistics_covariance(x_list: *mut UbeList, y_list: *mut UbeList) -> f64 {
+pub unsafe extern "C" fn ube_statistics_covariance(
+    x_list: *mut UbeList,
+    y_list: *mut UbeList,
+) -> f64 {
     let len_x = ube_list_len(x_list);
     let len_y = ube_list_len(y_list);
     let len = len_x.min(len_y);
@@ -384,8 +411,15 @@ pub extern "C" fn ube_statistics_covariance(x_list: *mut UbeList, y_list: *mut U
     sum / (len as f64)
 }
 
+/// # Safety
+/// Non-null pointers must reference live, aligned values of the expected type.
+/// String pointers must be readable and NUL-terminated; output buffers must be
+/// writable for their declared lengths. Callers must synchronize conflicting access.
 #[no_mangle]
-pub extern "C" fn ube_statistics_correlation(x_list: *mut UbeList, y_list: *mut UbeList) -> f64 {
+pub unsafe extern "C" fn ube_statistics_correlation(
+    x_list: *mut UbeList,
+    y_list: *mut UbeList,
+) -> f64 {
     let std_x = ube_statistics_std_dev(x_list);
     let std_y = ube_statistics_std_dev(y_list);
     if std_x == 0.0 || std_y == 0.0 {
