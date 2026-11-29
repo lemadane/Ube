@@ -188,6 +188,58 @@ class App { start(){
 }
 
 #[test]
+fn nullable_map_keys_support_lookup_replacement_and_removal() {
+    runs(
+        r#"
+class App { start(){
+    (Map of string?:int?) values = [null: null, '': 0, 'named': 7]
+    print(values.length())
+    print(values.containsKey(null))
+    print(values[null] else -1)
+    values[null] = 42
+    values.put(null, 43)
+    print(values.length())
+    print(values.get(null) else -1)
+    print(values[''] else -1)
+    print(values['named'] else -1)
+    print(values.keys().get(0) == null)
+    print(values.remove(null))
+    print(values.containsKey(null))
+    print(values[null] else -1)
+    print(values.remove(null))
+    print(values.length())
+    values[null] = 9
+    values.clear()
+    print(values.containsKey(null))
+    print(values.length())
+    (Map of int?:string) numbers = [null: 'missing', 0: 'zero']
+    numbers.put(null, 'updated')
+    print(numbers.length())
+    print(numbers[null] else 'bad')
+    print(numbers[0] else 'bad')
+    print(numbers.remove(null))
+    print(numbers.containsKey(0))
+} }
+"#,
+        "3\ntrue\n-1\n3\n43\n0\n7\ntrue\ntrue\nfalse\n-1\nfalse\n2\nfalse\n0\n2\nupdated\nzero\ntrue\ntrue\n",
+    );
+}
+
+#[test]
+fn non_nullable_map_keys_reject_null() {
+    for body in [
+        "(Map of string:int) values = [null: 1]",
+        "(Map of string:int) values values[null] = 1",
+        "(Map of string:int) values values.put(null, 1)",
+        "(Map of string:int) values values.get(null)",
+        "(Map of string:int) values values.containsKey(null)",
+        "(Map of string:int) values values.remove(null)",
+    ] {
+        rejects(&format!("class App {{ start() {{ {body} }} }}"));
+    }
+}
+
+#[test]
 fn nullable_values_keep_presence_and_map_indexing() {
     runs(
         r#"

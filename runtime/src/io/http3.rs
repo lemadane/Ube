@@ -229,6 +229,9 @@ mod tests {
     }
     impl Server {
         fn new() -> Self {
+            Self::with_static(None)
+        }
+        fn with_static(files: Option<crate::io::static_files::StaticFiles>) -> Self {
             let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
             let tls = rustls::ServerConfig::builder_with_provider(Arc::new(
                 rustls::crypto::ring::default_provider(),
@@ -273,6 +276,7 @@ mod tests {
                 crate::io::http::serve_listener(
                     listener,
                     &routes,
+                    files.as_ref(),
                     Some(Arc::new(tls)),
                     true,
                     &state,
@@ -405,6 +409,37 @@ mod tests {
         );
         reply
     }
+    #[test]
+    fn h3_static_spa_navigation_and_head() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("index.html"), b"SPA").unwrap();
+        std::fs::write(dir.path().join("app.js"), b"script").unwrap();
+        let files = crate::io::static_files::StaticFiles::new(dir.path().to_str().unwrap(), Some("index.html")).unwrap();
+        let server = Server::with_static(Some(files));
+        crate::net::get_runtime().block_on(async {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                let endpoint = server.endpoint(b"h3", true);
+                let quic = endpoint.connect(server.udp, "localhost").unwrap().await.unwrap();
+                let (mut driver, sender) = h3::client::new(h3_quinn::Connection::new(quic.clone())).await.unwrap();
+                let driver = tokio::spawn(async move { driver.wait_idle().await });
+                for (method, path, status, body) in [
+                    ("GET", "/dashboard", 200, "SPA"),
+                    ("GET", "/app.js", 200, "script"),
+                    ("HEAD", "/dashboard", 200, ""),
+                    ("GET", "/api/missing", 404, "Not Found"),
+                    ("GET", "/missing.js", 404, "Not Found"),
+                ] {
+                    let (reply, bytes) = request(sender.clone(), method, path, None).await;
+                    assert_eq!(reply.status().as_u16(), status);
+                    if method == "HEAD" { assert_eq!(reply.headers()["content-length"], "3"); }
+                    assert_eq!(bytes, body.as_bytes());
+                }
+                quic.close(0u32.into(), b"done");
+                driver.abort();
+            }).await.unwrap();
+        });
+    }
+
     #[test]
     fn quic_routes_streams_sessions_fallback_and_shutdown() {
         let server = Server::new();

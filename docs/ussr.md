@@ -73,7 +73,7 @@ html`<li><span>${title}</span><button hx-post="/toggle" hx-target="closest li" h
 
 The POST handler returns `Response.ok(updatedComponent)`, containing the replacement `<li>`. No special HTMX adapter is needed. Route matching currently uses exact paths; `/todos/{id}` is not a parameterized route.
 
-See the [runnable Todo example](../examples/ussr/README.md), including session-backed toggle state and ordinary CSS. USSR does not add form decoding, CSRF middleware, static-file serving, a service worker, or PWA installation support.
+See the [runnable Todo example](../examples/ussr/README.md), including session-backed toggle state and ordinary CSS. USSR does not add form decoding, CSRF middleware, a service worker, or PWA installation support.
 
 ## Loops
 
@@ -132,3 +132,5 @@ cargo test -p ube-compiler --test server_e2e ussr_components_serve_html_pages_an
 ```
 
 The server test needs permission to bind local sockets. The HTML suite also checks that executable `data-hx-*` aliases are rejected, supported aliases render correctly, and alias URLs receive runtime validation.
+
+Built frontend files can be hosted separately using [static and SPA hosting](spa.md).

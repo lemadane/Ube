@@ -4,6 +4,7 @@ use std::{
     time::Duration,
 };
 use ube_compiler::parser::ast::Item;
+use ube_compiler::diagnostics::DiagnosticLevel;
 use ube_compiler::{DiagnosticEmitter, IrBuilder, Lexer, Parser, TextualLlvmEmitter, TypeChecker};
 
 fn discover(path: &Path, explicit: bool, files: &mut Vec<PathBuf>) -> Result<(), String> {
@@ -88,6 +89,7 @@ pub fn run(args: &[String]) -> i32 {
         // Imported classes provide dependencies, but only this file owns tests.
         let mut parser = Parser::new(Lexer::new(&source));
         let local = parser.parse_program();
+        let mut emitted_warnings = Vec::new();
         for item in &local.items {
             let Item::Class(class) = item else {
                 continue;
@@ -141,10 +143,16 @@ pub fn run(args: &[String]) -> i32 {
                 let mut parser = Parser::new(Lexer::new(&generated));
                 let program = parser.parse_program();
                 let mut checker = TypeChecker::new();
-                checker.check_program(&program);
-                if !parser.diagnostics.is_empty() || !checker.diagnostics.is_empty() {
-                    DiagnosticEmitter::emit(&parser.diagnostics, &generated);
-                    DiagnosticEmitter::emit(&checker.diagnostics, &generated);
+                let valid = checker.check_program(&program);
+                DiagnosticEmitter::emit(&parser.diagnostics, &generated);
+                for diagnostic in &checker.diagnostics {
+                    if diagnostic.level == DiagnosticLevel::Warning {
+                        if emitted_warnings.contains(diagnostic) { continue; }
+                        emitted_warnings.push(diagnostic.clone());
+                    }
+                    DiagnosticEmitter::emit(std::slice::from_ref(diagnostic), &generated);
+                }
+                if !parser.diagnostics.is_empty() || !valid {
                     eprintln!("FAIL {label}: compilation failed");
                     failed += 1;
                     continue;

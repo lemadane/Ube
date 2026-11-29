@@ -1,5 +1,5 @@
 use crate::builtins::canonical_builtin_class_name;
-use crate::diagnostics::Diagnostic;
+use crate::diagnostics::{Diagnostic, DiagnosticLevel};
 use crate::parser::*;
 use crate::resolver::{Symbol, SymbolTable};
 use crate::types::Type;
@@ -1408,6 +1408,7 @@ impl TypeChecker {
         server_methods.insert("start".into(), (vec![Type::Int], Type::Void));
         server_methods.insert("stop".into(), (Vec::new(), Type::Void));
         server_methods.insert("port".into(), (Vec::new(), Type::Int));
+        server_methods.insert("serveStatic".into(), (vec![Type::String, Type::String], Type::Void));
         server_methods.insert("tls".into(), (vec![Type::String, Type::String], Type::Void));
         server_methods.insert("enableHttp2".into(), (Vec::new(), Type::Void));
         server_methods.insert("enableHttp3".into(), (vec![Type::Int], Type::Void));
@@ -1968,7 +1969,7 @@ impl TypeChecker {
             }
         }
 
-        self.diagnostics.is_empty()
+        !self.diagnostics.iter().any(|diagnostic| diagnostic.level == DiagnosticLevel::Error)
     }
 
     fn check_class(&mut self, cls: &ClassDecl) {
@@ -2410,6 +2411,37 @@ impl TypeChecker {
     }
 
     fn check_expr(&mut self, cls: &ClassDecl, expr: &Expr) -> Option<Type> {
+        self.check_expr_in_logical_chain(cls, expr, false)
+    }
+
+    fn check_expr_in_logical_chain(
+        &mut self, cls: &ClassDecl, expr: &Expr, logical_child: bool,
+    ) -> Option<Type> {
+        if !logical_child && matches!(&expr.kind, ExprKind::Binary { op: BinaryOp::And | BinaryOp::Or, .. }) {
+            // Warn once for the whole connected and/or expression, including mixed
+            // operators and explicit grouping. Stop counting at the threshold.
+            let mut pending = vec![expr];
+            let mut operators = 0;
+            while let Some(part) = pending.pop() {
+                if let ExprKind::Binary { op: BinaryOp::And | BinaryOp::Or, left, right } = &part.kind {
+                    operators += 1;
+                    if operators == 3 {
+                        let warning = Diagnostic::warning(
+                            "Long boolean expression: extract this logic into a method",
+                            Some(expr.span),
+                        );
+                        // Generic specializations and contextual checks may revisit
+                        // the same source expression.
+                        if !self.diagnostics.contains(&warning) {
+                            self.diagnostics.push(warning);
+                        }
+                        break;
+                    }
+                    pending.push(left);
+                    pending.push(right);
+                }
+            }
+        }
         match &expr.kind {
             ExprKind::Narrow { value, target } => { self.check_expr(cls,value); Some(self.type_spec_to_type(target)) },
             ExprKind::IsCheck { expr: value, target_type, .. } => {
@@ -2778,6 +2810,16 @@ impl TypeChecker {
                                         self.diagnostics.push(Diagnostic::error("Async.start expects a zero-argument Func", Some(args[0].span)));
                                     }
                                     return Some(Type::Async(return_type.clone()));
+                                }
+                                if name == "Server" && member == "serveStatic" {
+                                    if class_receiver || !(1..=2).contains(&args.len())
+                                        || arg_types.len() != args.len()
+                                        || arg_types.iter().any(|ty| *ty != Type::String) {
+                                        self.diagnostics.push(Diagnostic::error(
+                                            "Server.serveStatic requires an instance, a directory string, and an optional fallback string",
+                                            Some(expr.span)));
+                                    }
+                                    return Some(Type::Void);
                                 }
                                 if name == "Async" && member == "startAll" {
                                     if !class_receiver {
@@ -3420,8 +3462,9 @@ impl TypeChecker {
                 })
             }
             ExprKind::Binary { op, left, right } => {
-                let l_ty = self.check_expr(cls, left);
-                let r_ty = self.check_expr(cls, right);
+                let logical = matches!(op, BinaryOp::And | BinaryOp::Or);
+                let l_ty = self.check_expr_in_logical_chain(cls, left, logical);
+                let r_ty = self.check_expr_in_logical_chain(cls, right, logical);
                 if (l_ty.as_ref().is_some_and(|ty| ty.nullable_scalar_inner().is_some()) || r_ty.as_ref().is_some_and(|ty| ty.nullable_scalar_inner().is_some())) && !matches!(op, BinaryOp::Equal | BinaryOp::NotEqual | BinaryOp::NullCoalescing) {
                     self.diagnostics.push(Diagnostic::error("Use ?? to provide a non-null scalar before arithmetic or ordering comparisons", Some(expr.span)));
                 }

@@ -1871,3 +1871,77 @@ fn ussr_components_serve_html_pages_and_htmx_fragments() {
     assert!(rejected.starts_with("HTTP/1.1 500"), "{rejected}");
     assert!(!rejected.contains("javascript"), "{rejected}");
 }
+
+#[test]
+fn compiled_server_hosts_spa_and_preserves_api_and_asset_errors() {
+    let port = TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+    let directory = TestDirectory::new();
+    let public = directory.path().join("public");
+    fs::create_dir(&public).unwrap();
+    fs::write(public.join("index.html"), b"<h1>SPA</h1>").unwrap();
+    fs::write(public.join("main.js"), b"export {};").unwrap();
+    fs::write(public.join("icon.png"), [0u8, 255, 1]).unwrap();
+    let source = format!(r#"
+        class App {{
+            start() {{
+                final server = Server()
+                server.serveStatic('public')
+                server.serveStatic('public', 'index.html')
+                server.get('/api/hello', (Request request) => Response.ok('hello'))
+                server.get('/override', (Request request) => Response.ok('route'))
+                server.post('/submit', (Request request) => Response.ok('posted'))
+                server.start({port})
+            }}
+        }}
+    "#);
+    let binary = compile_ube_server(&source, directory.path());
+    let child = Command::new(binary).current_dir(directory.path())
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let mut server = RunningServer(child);
+    let address = SocketAddr::from(([127, 0, 0, 1], port));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while TcpStream::connect_timeout(&address, Duration::from_millis(100)).is_err() {
+        assert!(server.0.try_wait().unwrap().is_none(), "server exited during startup");
+        assert!(Instant::now() < deadline, "server did not start");
+        thread::sleep(Duration::from_millis(25));
+    }
+    let request = |method: &str, path: &str| send_request(address, &format!(
+        "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+    ));
+    for path in ["/", "/dashboard", "/users/42?tab=settings", "/dashboard/"] {
+        let response = request("GET", path);
+        assert!(response.starts_with(b"HTTP/1.1 200"), "{path}");
+        assert!(response.ends_with(b"<h1>SPA</h1>"), "{path}");
+    }
+    assert!(request("GET", "/api/hello").ends_with(b"hello"));
+    assert!(request("GET", "/override").ends_with(b"route"));
+    let script = request("GET", "/main.js?v=1");
+    assert!(String::from_utf8_lossy(&script).contains("Content-Type: text/javascript; charset=utf-8"));
+    assert!(script.ends_with(b"export {};"));
+    assert!(request("GET", "/icon.png").ends_with(&[0, 255, 1]));
+    for path in ["/main.js", "/dashboard"] {
+        let head = request("HEAD", path);
+        assert!(head.starts_with(b"HTTP/1.1 200"));
+        assert!(head.ends_with(b"\r\n\r\n"));
+        let expected = if path == "/main.js" { 10 } else { 12 };
+        assert!(String::from_utf8_lossy(&head).contains(&format!("Content-Length: {expected}\r\n")));
+    }
+    for path in ["/api/missing", "/assets/missing", "/missing.js", "/%2e%2e/secret", "/submit"] {
+        assert!(request("GET", path).starts_with(b"HTTP/1.1 404"), "{path}");
+    }
+    assert!(request("POST", "/dashboard").starts_with(b"HTTP/1.1 404"));
+}
+
+#[test]
+fn static_hosting_rejects_invalid_arguments() {
+    for call in ["server.serveStatic()", "server.serveStatic(42)",
+        "server.serveStatic('public', true)", "server.serveStatic('public', 'index.html', 'extra')",
+        "Server.serveStatic('public')"] {
+        let source = format!("class App {{ start() {{ final server = Server() {call} }} }}");
+        let mut parser = Parser::new(Lexer::new(&source));
+        let program = parser.parse_program();
+        assert!(parser.diagnostics.is_empty(), "{call}");
+        let mut checker = TypeChecker::new();
+        assert!(!checker.check_program(&program), "accepted {call}");
+    }
+}

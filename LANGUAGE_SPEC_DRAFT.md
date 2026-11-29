@@ -486,6 +486,22 @@ use `put`. A missing key returns null, so use `containsKey` to distinguish absen
 from a stored null. Typed maps currently use linear key lookup and the key type's
 equality operation.
 
+Map, key, and value nullability are independent. `(Map of string?:int)` is a
+non-nullable map that accepts null keys and non-null integer values;
+`(Map of string:int)?` makes the map itself nullable instead. A nullable key type
+permits one null key: repeated writes to `null` replace its value. The null key
+is distinct from an empty string or a numeric zero. Literal initialization,
+indexed access, `put`, `get`, `containsKey`, `remove`, and `keys` preserve this
+behavior. Non-nullable key types reject null keys at compile time.
+
+```ube
+(Map of string?:int) counts
+counts[null] = 1
+counts[null] = 2
+print(counts.length()) // 1
+print(counts[null] else 0) // 2
+```
+
 ```ube
 (List of string) names = ['Lemuel', 'Ed']
 names.add('Dianne')

@@ -1,0 +1,8 @@
+class App {
+    start() {
+        final server = Server()
+        server.get('/api/hello', (Request request) => Response.ok('Hello from Ube'))
+        server.serveStatic('public', 'index.html')
+        server.start(8080)
+    }
+}

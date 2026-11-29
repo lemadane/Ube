@@ -459,6 +459,8 @@ impl TextualLlvmEmitter {
         self.output
             .push_str("declare i32 @ube_server_port(%Server*)\n");
         self.output
+            .push_str("declare void @ube_server_serve_static(%Server*, i8*, i8*)\n");
+        self.output
             .push_str("declare void @ube_server_tls(%Server*, i8*, i8*)\n");
         self.output
             .push_str("declare void @ube_server_route(%Server*, i8*, i8*, i8*, i64)\n");

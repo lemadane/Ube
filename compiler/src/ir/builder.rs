@@ -3492,6 +3492,7 @@ impl IrBuilder {
                                 "stop",
                                 "port",
                                 "tls",
+                                "serveStatic",
                                 "enableHttp2",
                                 "enableHttp3",
                                 "http3Port",
@@ -3503,6 +3504,7 @@ impl IrBuilder {
                                 "stop" => "ube_server_stop",
                                 "port" => "ube_server_port",
                                 "tls" => "ube_server_tls",
+                                "serveStatic" => "ube_server_serve_static",
                                 "use" => "ube_server_use",
                                 "enableHttp2" => "ube_server_enable_http2",
                                 "enableHttp3" => "ube_server_enable_http3",
@@ -3512,6 +3514,9 @@ impl IrBuilder {
                             let dest = self.fresh_reg();
                             let mut call_args = vec![obj_op];
                             call_args.extend(arg_ops);
+                            if member == "serveStatic" && call_args.len() == 2 {
+                                call_args.push(IrOperand::NullOf(Type::String));
+                            }
                             let ret_ty = if member == "port" || member == "http3Port" {
                                 Type::Int
                             } else {

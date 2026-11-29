@@ -37,6 +37,7 @@ pub(super) fn tls_config(cert: &str, key: &str) -> io::Result<rustls::ServerConf
 pub(super) fn serve_listener(
     listener: TcpListener,
     routes: &[UbeServerRoute],
+    static_files: Option<&super::static_files::StaticFiles>,
     tls: Option<Arc<rustls::ServerConfig>>,
     http2: bool,
     running: &AtomicBool,
@@ -54,6 +55,7 @@ pub(super) fn serve_listener(
         .transpose()?;
     let context = ServerContext {
         routes,
+        static_files,
         sessions,
         secure: tls.is_some(),
         alt_svc,
@@ -340,6 +342,7 @@ async fn serve_h1<S: AsyncRead + AsyncWrite + Unpin>(
 ) -> io::Result<()> {
     let mut reader = BufReader::new(stream);
     let parsed = tokio::time::timeout(IO_TIMEOUT, read_h1_request(&mut reader)).await;
+    let head = matches!(&parsed, Ok(Ok(request)) if request.method == "HEAD");
     let (status, body, cookie, location, content_type) = match parsed {
         Ok(Ok(request)) => {
             let cookies = request
@@ -385,7 +388,7 @@ async fn serve_h1<S: AsyncRead + AsyncWrite + Unpin>(
         .unwrap_or_default();
     tokio::time::timeout(IO_TIMEOUT, async {
     stream.write_all(format!("HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n{cookie}{location}{alt_svc}Connection: close\r\n\r\n", body.len()).as_bytes()).await?;
-    stream.write_all(&body).await?;
+    if !head { stream.write_all(&body).await?; }
     stream.shutdown().await
     }).await.map_err(error)?
 }
@@ -615,6 +618,9 @@ mod tests {
     }
     impl Server {
         fn new(http2: bool, tls: Option<Arc<rustls::ServerConfig>>) -> Self {
+            Self::with_static(http2, tls, None)
+        }
+        fn with_static(http2: bool, tls: Option<Arc<rustls::ServerConfig>>, files: Option<crate::io::static_files::StaticFiles>) -> Self {
             let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
             let address = listener.local_addr().unwrap();
             listener.set_nonblocking(true).unwrap();
@@ -641,6 +647,7 @@ mod tests {
                 serve_listener(
                     listener,
                     &routes,
+                    files.as_ref(),
                     tls,
                     http2,
                     &state,
@@ -711,6 +718,40 @@ mod tests {
         assert!(response.ends_with("HTTP/1.1 /protocol"), "{response}");
         response
     }
+    #[test]
+    fn h2_static_spa_navigation_and_head() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("index.html"), b"SPA").unwrap();
+        std::fs::write(dir.path().join("app.js"), b"script").unwrap();
+        let files = crate::io::static_files::StaticFiles::new(dir.path().to_str().unwrap(), Some("index.html")).unwrap();
+        let server = Server::with_static(true, None, Some(files));
+        crate::net::get_runtime().block_on(async {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                let stream = tokio::net::TcpStream::connect(server.address).await.unwrap();
+                let (mut client, connection) = h2::client::handshake(stream).await.unwrap();
+                let driver = tokio::spawn(connection);
+                for (method, path, status, body) in [
+                    ("GET", "/dashboard", 200, "SPA"),
+                    ("GET", "/app.js", 200, "script"),
+                    ("HEAD", "/dashboard", 200, ""),
+                    ("GET", "/api/missing", 404, "Not Found"),
+                    ("GET", "/missing.js", 404, "Not Found"),
+                ] {
+                    let request = http::Request::builder().method(method).uri(format!("http://localhost{path}")).body(()).unwrap();
+                    let reply = client.send_request(request, true).unwrap().0.await.unwrap();
+                    assert_eq!(reply.status().as_u16(), status);
+                    if method == "HEAD" { assert_eq!(reply.headers()["content-length"], "3"); }
+                    let mut stream = reply.into_body();
+                    let mut bytes = Vec::new();
+                    while let Some(data) = stream.data().await { bytes.extend_from_slice(&data.unwrap()); }
+                    assert_eq!(bytes, body.as_bytes());
+                }
+                drop(client);
+                driver.abort();
+            }).await.unwrap();
+        });
+    }
+
     #[test]
     fn h2c_multiplexing_flow_control_fallback_and_shutdown() {
         let server = Server::new(true, None);
@@ -1054,6 +1095,7 @@ mod body_timeout_tests {
         let (mut client, server) = tokio::io::duplex(1024);
         let context = ServerContext {
             routes: &[],
+            static_files: None,
             sessions: Default::default(),
             secure: false,
             alt_svc: None,

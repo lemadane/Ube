@@ -86,5 +86,5 @@ thread, so a blocking handler still delays other callbacks.
 and a Ube HTTP/3 client API are not implemented. `request.body()` buffers HTTP/3
 DATA frames up to 1 MiB, with a ten-second body-read deadline. Other streams
 continue while uploads are pending. See [request bodies](request-bodies.md).
-Middleware, static-file serving, and WebSockets retain their existing runtime
+Middleware and WebSockets retain their existing runtime
 limitations.

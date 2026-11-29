@@ -475,10 +475,9 @@ fn main() {
     let program = loaded.program;
     let source_code = loaded.source;
     let mut checker = TypeChecker::new();
-    checker.check_program(&program);
-
-    if !checker.diagnostics.is_empty() {
-        DiagnosticEmitter::emit(&checker.diagnostics, &source_code);
+    let valid = checker.check_program(&program);
+    DiagnosticEmitter::emit(&checker.diagnostics, &source_code);
+    if !valid {
         process::exit(1);
     }
 

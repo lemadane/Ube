@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 mod http;
 mod http3;
+mod static_files;
 
 use crate::collections::{ube_list_create, UbeList};
 use crate::datetime::{ube_datetime_from_unix, UbeDateTime};
@@ -352,6 +353,7 @@ pub struct UbeServer {
     pub port: i32,
     pub is_running: AtomicBool,
     routes: Vec<UbeServerRoute>,
+    static_files: Option<static_files::StaticFiles>,
     http2: bool,
     http3: Option<u16>,
     tls: Option<std::sync::Arc<rustls::ServerConfig>>,
@@ -403,6 +405,7 @@ pub extern "C" fn ube_server_create() -> *mut UbeServer {
         port: 8080,
         is_running: AtomicBool::new(false),
         routes: Vec::new(),
+        static_files: None,
         http2: false,
         http3: None,
         tls: None,
@@ -478,6 +481,7 @@ pub extern "C" fn ube_server_start(ptr: *mut UbeServer, port: i32) {
     server.port = i32::from(bound_port);
     server.is_running.store(true, Ordering::Release);
     let routes = server.routes.clone();
+    let static_files = server.static_files.clone();
     let scheme = if server.tls.is_some() {
         "https"
     } else {
@@ -491,7 +495,7 @@ pub extern "C" fn ube_server_start(ptr: *mut UbeServer, port: i32) {
     // Callbacks may inspect the server and stop its atomic running flag. Do not
     // retain an exclusive borrow of the entire server across those callbacks.
     let running = unsafe { &(*ptr).is_running };
-    if let Err(error) = http::serve_listener(listener, &routes, tls, http2, running, sessions, udp)
+    if let Err(error) = http::serve_listener(listener, &routes, static_files.as_ref(), tls, http2, running, sessions, udp)
     {
         fail(format!("Ube server accept error: {error}"));
     }
@@ -511,6 +515,23 @@ pub extern "C" fn ube_server_port(ptr: *mut UbeServer) -> i32 {
         unsafe { (*ptr).port }
     } else {
         8080
+    }
+}
+
+/// Configure public files before starting the server. Null fallback disables SPA routing.
+#[no_mangle]
+pub extern "C" fn ube_server_serve_static(
+    ptr: *mut UbeServer, directory: *const c_char, fallback: *const c_char,
+) {
+    if ptr.is_null() {
+        fail("Static hosting requires a server");
+        return;
+    }
+    let Some(directory) = text_arg(directory) else { return };
+    let fallback = if fallback.is_null() { None } else { text_arg(fallback) };
+    match static_files::StaticFiles::new(&directory, fallback.as_deref()) {
+        Ok(files) => unsafe { (*ptr).static_files = Some(files) },
+        Err(error) => fail(format!("Static hosting configuration failed: {error}")),
     }
 }
 
@@ -727,6 +748,7 @@ pub extern "C" fn ube_response_html(body: *const c_char) -> *mut UbeResponse {
 
 struct ServerContext<'a> {
     routes: &'a [UbeServerRoute],
+    static_files: Option<&'a static_files::StaticFiles>,
     sessions: crate::sessions::Store,
     secure: bool,
     alt_svc: Option<String>,
@@ -768,6 +790,14 @@ fn dispatch_request(
         .iter()
         .find(|route| route.method == method && route.path == path)
     else {
+        if matches!(method, "GET" | "HEAD") {
+            if let Some(files) = context.static_files {
+                // A registered endpoint with a different method is not SPA navigation.
+                if !context.routes.iter().any(|route| route.path == path) {
+                    return files.serve(url);
+                }
+            }
+        }
         return (404, b"Not Found".to_vec(), None, None, "text/plain; charset=utf-8");
     };
     let (Ok(method_string), Ok(url_string)) = (CString::new(method), CString::new(url)) else {
