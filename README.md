@@ -2,7 +2,7 @@
 
 > **Enjoyable, simple, native.**
 
-[![Language Specification](https://img.shields.io/badge/spec-v0.6.0-blue.svg)](LANGUAGE_SPEC_DRAFT.md)
+[![Language Specification](https://img.shields.io/badge/spec-v0.7.0-blue.svg)](LANGUAGE_SPEC_DRAFT.md)
 [![Compiler Status](https://img.shields.io/badge/compiler-Rust%20%2B%20LLVM-orange.svg)](ARCHITECTURE.md)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
@@ -122,6 +122,13 @@ greetings = { path = "../greetings" }
 
 With no source argument, `ube check`, `ube emit-ir`, `ube emit-llvm`, `ube build`,
 and `ube run` find the nearest supported manifest in the current directory or its parents.
+`ube run .` and `ube run <project-directory>` also resolve the manifest entry and
+use the project root as the application working directory. Optional `[run]`
+configuration supports environment files, prerequisite commands, and supervised
+companion services. See [project execution and development startup](docs/project-run.md)
+for the schema, a complete backend example, and platform limitations.
+Use `ube run . --app-only` to skip startup commands and companions.
+
 The default entry is `src/App.ube`. Before compilation, `ube build` verifies
 that `.gitignore` protects `.build/` and fails on missing or conflicting rules.
 This also applies to explicit source builds;
@@ -261,17 +268,17 @@ Ube includes an official VS Code extension in [`editors/vscode`](editors/vscode)
 #### Option 1: Quick Install (Copy Extension Directory)
 ```bash
 # Linux / macOS
-cp -r editors/vscode ~/.vscode/extensions/ube-lang.ube-vscode-0.6.0
+cp -r editors/vscode ~/.vscode/extensions/ube-lang.ube-vscode-0.7.0
 
 # Windows (Command Prompt)
-xcopy /E /I editors\vscode %USERPROFILE%\.vscode\extensions\ube-lang.ube-vscode-0.6.0
+xcopy /E /I editors\vscode %USERPROFILE%\.vscode\extensions\ube-lang.ube-vscode-0.7.0
 ```
 
 #### Option 2: Build & Install `.vsix` Package
 ```bash
 cd editors/vscode
 npx vsce package
-code --install-extension ube-vscode-0.6.0.vsix
+code --install-extension ube-vscode-0.7.0.vsix
 ```
 
 ---

@@ -1,4 +1,5 @@
 mod formatting;
+mod orchestration;
 mod testing;
 use std::env;
 use std::fs;
@@ -43,7 +44,7 @@ fn print_usage() {
     eprintln!(
         "  test [path] [--timeout <ms>]       Discover and run native tests (default: tests/)"
     );
-    eprintln!("  run [file.ube] [-- args...]       Compile and execute with application arguments");
+    eprintln!("  run [file.ube|directory] [--app-only] [-- args...]       Compile and execute with application arguments");
 }
 
 fn configure_runtime_linkage(cmd: &mut Command) {
@@ -399,6 +400,7 @@ fn main() {
     let mut out_binary = String::new();
     let mut is_release = false;
     let mut program_args = Vec::new();
+    let mut app_only = false;
 
     let mut i = 2;
     while i < args.len() {
@@ -406,6 +408,8 @@ fn main() {
         if arg == "--" && command == "run" {
             program_args.extend_from_slice(&args[i + 1..]);
             break;
+        } else if arg == "--app-only" && command == "run" {
+            app_only = true;
         } else if arg == "--release" {
             is_release = true;
         } else if arg == "-o" && i + 1 < args.len() {
@@ -418,6 +422,22 @@ fn main() {
             process::exit(1);
         }
         i += 1;
+    }
+
+    if command == "run" && (file_path.is_empty() || Path::new(&file_path).is_dir()) {
+        let result = orchestration::run_project(&file_path, &program_args, app_only);
+        let code = match result {
+            Ok(code) => code,
+            Err(error) => {
+                eprintln!("Error: {error}");
+                1
+            }
+        };
+        process::exit(code);
+    }
+    if app_only {
+        eprintln!("--app-only requires project execution");
+        process::exit(1);
     }
 
     let mut project_output = None;

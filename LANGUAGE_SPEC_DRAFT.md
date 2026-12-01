@@ -1,4 +1,4 @@
-# Ube Language Specification Baseline (Draft v0.6.0)
+# Ube Language Specification Baseline (Draft v0.7.0)
 
 ```text
 Name: Ube Programming Language

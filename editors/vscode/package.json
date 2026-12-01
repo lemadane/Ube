@@ -2,7 +2,7 @@
   "name": "ube-vscode",
   "displayName": "Ube Language Support",
   "description": "Syntax highlighting, formatting, and language support for the Ube programming language (.ube)",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": "ube-lang",
   "categories": [
     "Programming Languages"
